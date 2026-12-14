@@ -32,7 +32,7 @@ Pulsa el icono de la barra de menú. Muestra el número de skills de Claude Code
 
 ## Privacidad
 
-Todo se ejecuta en local y en modo solo lectura. El escáner solo ejecuta `<herramienta> --version` sobre una lista fija. De los servidores MCP no guarda argumentos ni valores de variables de entorno, solo el nombre, el tipo, el destino y cuántas variables tiene. Los datos se guardan en `~/Library/Application Support/AgentInventory/`.
+Todo se ejecuta en local y en modo solo lectura. El escáner solo ejecuta `<herramienta> --version` sobre una lista fija. De los servidores MCP no guarda argumentos ni valores de variables de entorno, solo el nombre, el tipo, el destino (nombre del programa o host) y cuántas variables tiene. No guarda los comandos de los hooks, solo una huella para detectar cambios, y quita las credenciales de las URL. Los datos se guardan en `~/Library/Application Support/AgentInventory/`.
 
 ## Configuración
 

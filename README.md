@@ -32,7 +32,7 @@ Click the icon in the menu bar. It shows the number of Claude Code skills; the p
 
 ## Privacy
 
-Everything runs locally and read-only. The scanner only runs `<tool> --version` on a fixed list of tools. For MCP servers it never stores arguments or environment values, only the server name, type, target and how many variables it has. Data is saved in `~/Library/Application Support/AgentInventory/`.
+Everything runs locally and read-only. The scanner only runs `<tool> --version` on a fixed list of tools. For MCP servers it never stores arguments or environment values, only the server name, type, target (program name or host) and how many variables it has. Hook commands are not stored, only a fingerprint to detect changes, and credentials are removed from URLs. Data is saved in `~/Library/Application Support/AgentInventory/`.
 
 ## Configuration
 

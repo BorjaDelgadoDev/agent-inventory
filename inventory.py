@@ -19,6 +19,7 @@ from urllib.parse import urlparse
 HOME = Path.home()
 HERE = Path(__file__).resolve().parent
 OUT = HERE
+ID_FORMAT = 2  # Bump when the ids compared between scans change.
 CLAUDE = HOME / ".claude"
 
 SKILL_HOSTS = [
@@ -166,6 +167,10 @@ def scan_md_dir(root, source):
     return items
 
 
+def text_hash(text):
+    return hashlib.sha1(str(text).encode("utf-8", "replace")).hexdigest()[:8]
+
+
 def flatten_hooks(data, source):
     rows = []
     for event, groups in (data.get("hooks") or {}).items():
@@ -174,10 +179,32 @@ def flatten_hooks(data, source):
                 rows.append({
                     "event": event, "matcher": g.get("matcher", ""),
                     "type": h.get("type", ""),
-                    "command": (h.get("command") or h.get("prompt") or "")[:200],
+                    # Never the text: it can carry tokens. The hash is enough to notice changes.
+                    "hash": text_hash(h.get("command") or h.get("prompt") or ""),
                     "source": source,
                 })
     return rows
+
+
+def safe_url(url):
+    """URL without user, password, query or fragment, any of which can hold a token."""
+    try:
+        u = urlparse(str(url))
+    except ValueError:
+        return ""
+    if not u.netloc:
+        return str(url).split("?")[0].split("#")[0].rsplit("@", 1)[-1]
+    return f"{u.scheme}://{u.netloc.rsplit('@', 1)[-1]}{u.path}"
+
+
+def program_name(command):
+    """Program only: some configs put the arguments, secrets included, in the same string."""
+    command = str(command)
+    if not os.path.exists(command):
+        command = (command.split() or [""])[0]
+        if "=" in command:  # A variable set in front of the program, such as API_KEY=... server
+            return ""
+    return Path(command).name
 
 
 def mcp_rows(servers, source):
@@ -186,9 +213,9 @@ def mcp_rows(servers, source):
         cfg = cfg if isinstance(cfg, dict) else {}
         kind = cfg.get("type") or ("stdio" if "command" in cfg else "http" if "url" in cfg else "?")
         if "command" in cfg:
-            target = Path(str(cfg["command"])).name
+            target = program_name(cfg["command"])
         elif "url" in cfg:
-            target = urlparse(str(cfg["url"])).netloc
+            target = urlparse(safe_url(cfg["url"])).netloc
         else:
             target = ""
         rows.append({"name": name, "type": kind, "target": target,
@@ -231,7 +258,7 @@ def scan_marketplaces(settings):
     rows = []
     for name, m in read_json(CLAUDE / "plugins" / "known_marketplaces.json").items():
         src = m.get("source", {})
-        rows.append({"name": name, "repo": src.get("repo") or src.get("url", ""),
+        rows.append({"name": name, "repo": src.get("repo") or safe_url(src.get("url", "")),
                      "updated": (m.get("lastUpdated") or "")[:10]})
     known = {r["name"] for r in rows}
     for name, m in (settings.get("extraKnownMarketplaces") or {}).items():
@@ -369,11 +396,20 @@ def ids(data):
     out |= {f"Agent · {a['source']} · {a['name']}" for a in data["agents"]}
     out |= {f"Command · {c['source']} · {c['name']}" for c in data["commands"]}
     out |= {f"Plugin · {p['name']}" for p in data["plugins"]}
-    out |= {f"Hook · {h['source']} · {h['event']} · {h['command'][:50]}" for h in data["hooks"]}
+    out |= {f"Hook · {h['source']} · {h['event']} · {h['matcher']} · {h['hash']}" for h in data["hooks"]}
     out |= {f"MCP · {m['source']} · {m['name']}" for m in data["mcp"]}
     out |= {f"Tool · {t['name']}" for t in data["tools"] if t["installed"]}
     out |= {f"App · {a['name']}" for a in data["apps"]}
     return out
+
+
+def write_private(path, text):
+    path.write_text(text, encoding="utf-8")
+    path.chmod(0o600)  # The umask does not change files that already existed.
+
+
+def without_hooks(items):
+    return [i for i in items if not str(i).startswith("Hook · ")]
 
 
 def track_changes(data):
@@ -381,28 +417,39 @@ def track_changes(data):
     current = sorted(ids(data))
     log = read_json(log_file) if log_file.exists() else []
     log = log if isinstance(log, list) else []
+    last = read_json(last_file)
+    if last.get("format") != ID_FORMAT:
+        # Older hook ids contain the command text: drop them from the history and skip hooks once.
+        for entry in log:
+            entry["added"] = without_hooks(entry.get("added", []))
+            entry["removed"] = without_hooks(entry.get("removed", []))
+        log = [e for e in log if e["added"] or e["removed"] or e.get("note")]
     if last_file.exists():
-        previous = set(read_json(last_file).get("ids", []))
-        added, removed = sorted(set(current) - previous), sorted(previous - set(current))
+        previous = set(last.get("ids", []))
+        compared = current
+        if last.get("format") != ID_FORMAT:
+            previous, compared = set(without_hooks(previous)), without_hooks(current)
+        added, removed = sorted(set(compared) - previous), sorted(previous - set(compared))
         if added or removed:
             log.insert(0, {"when": data["generated"], "added": added, "removed": removed})
             log = log[:30]
     else:
         log.insert(0, {"when": data["generated"], "added": [], "removed": [],
                        "note": "First run: baseline saved."})
-    last_file.write_text(json.dumps({"ids": current}, ensure_ascii=False), encoding="utf-8")
-    log_file.write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_private(last_file, json.dumps({"format": ID_FORMAT, "ids": current}, ensure_ascii=False))
+    write_private(log_file, json.dumps(log, ensure_ascii=False, indent=1))
     return log
 
 
 def render(data):
     out = OUT / "inventory.json"
-    out.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    write_private(out, json.dumps(data, ensure_ascii=False))
     return out
 
 
 def main():
     global OUT
+    os.umask(0o077)  # The generated files are private to the user.
     if "--out" in sys.argv:
         OUT = Path(sys.argv[sys.argv.index("--out") + 1]).expanduser().resolve()
         OUT.mkdir(parents=True, exist_ok=True)
