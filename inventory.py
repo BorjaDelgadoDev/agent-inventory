@@ -38,6 +38,14 @@ TOOLS = [
     "gh", "git", "tmux", "brew", "node", "npm", "python3", "go", "cargo",
     "java", "gradle", "adb", "emulator", "xcodebuild", "docker",
 ]
+# An app opened from Finder gets only the system PATH, so usual install folders are searched too.
+INSTALL_DIRS = [
+    HOME / ".local" / "bin", Path("/opt/homebrew/bin"), Path("/opt/homebrew/sbin"), Path("/usr/local/bin"),
+    HOME / ".mobiai" / "bin", HOME / ".opencode" / "bin", HOME / ".cargo" / "bin", HOME / "go" / "bin",
+    Path("/usr/local/go/bin"), HOME / ".npm-global" / "bin", HOME / ".volta" / "bin", HOME / ".bun" / "bin",
+    HOME / "Library" / "Android" / "sdk" / "platform-tools", HOME / "Library" / "Android" / "sdk" / "emulator",
+]
+SYSTEM_DIRS = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]
 APPS = [
     "Claude.app", "Cursor.app", "Android Studio.app", "Windsurf.app", "Zed.app",
     "Warp.app", "Ghostty.app", "iTerm.app", "Visual Studio Code.app",
@@ -233,10 +241,19 @@ def scan_marketplaces(settings):
     return rows
 
 
-def tool_version(binary):
+def search_path():
+    """PATH plus INSTALL_DIRS, with system folders last so user installs win over the macOS ones."""
+    current = [d for d in os.environ.get("PATH", "").split(os.pathsep) if d]
+    # Relative entries are dropped so nothing is run from whatever folder the scan starts in.
+    dirs = [d for d in current if os.path.isabs(d) and d not in SYSTEM_DIRS] + [str(d) for d in INSTALL_DIRS] + SYSTEM_DIRS
+    return os.pathsep.join(dict.fromkeys(dirs))
+
+
+def tool_version(binary, path):
     try:
+        # Scripts such as npm need the same PATH to find their interpreter.
         out = subprocess.run([binary, "--version"], capture_output=True, text=True,
-                             timeout=4, stdin=subprocess.DEVNULL)
+                             timeout=4, stdin=subprocess.DEVNULL, env={**os.environ, "PATH": path})
         line = (out.stdout or out.stderr).strip().splitlines()
         return line[0][:80] if line else ""
     except (OSError, subprocess.SubprocessError):
@@ -245,10 +262,11 @@ def tool_version(binary):
 
 def scan_tools():
     rows = []
+    dirs = search_path()
     for t in TOOLS:
-        path = shutil.which(t)
+        path = shutil.which(t, path=dirs)
         rows.append({"name": t, "installed": bool(path), "path": path or "",
-                     "version": tool_version(path) if path else ""})
+                     "version": tool_version(path, dirs) if path else ""})
     apps = []
     for a in APPS:
         for base in (Path("/Applications"), HOME / "Applications"):

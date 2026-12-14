@@ -39,6 +39,8 @@ Everything runs locally and read-only. The scanner only runs `<tool> --version` 
 - `AGENT_INVENTORY_PROJECTS`: `:`-separated folders whose subfolders are your projects (default: `~/AndroidStudioProjects`, `~/IdeaProjects`, `~/Projects`, `~/dev`, `~/code`, `~/src`).
 - `AGENT_INVENTORY_SCRIPT`: use another scanner script instead of the bundled one.
 
+An app opened from Finder does not see the variables set in your shell; start it from the terminal to use them. CLI tools are looked up in your `PATH` and in the usual install folders (Homebrew, `~/.local/bin`, Cargo, Go, the Android SDK and a few more).
+
 You can also run the scanner alone: `python3 inventory.py --out some/folder` writes `inventory.json`.
 
 ## License

@@ -39,6 +39,8 @@ Todo se ejecuta en local y en modo solo lectura. El escáner solo ejecuta `<herr
 - `AGENT_INVENTORY_PROJECTS`: carpetas separadas por `:` cuyas subcarpetas son tus proyectos (por defecto `~/AndroidStudioProjects`, `~/IdeaProjects`, `~/Projects`, `~/dev`, `~/code`, `~/src`).
 - `AGENT_INVENTORY_SCRIPT`: usa otro script de escaneo en lugar del incluido.
 
+Una app abierta desde Finder no ve las variables definidas en tu terminal; para usarlas, ábrela desde la terminal. Las herramientas de línea de comandos se buscan en tu `PATH` y en las carpetas de instalación habituales (Homebrew, `~/.local/bin`, Cargo, Go, el SDK de Android y algunas más).
+
 También puedes ejecutar el escáner solo: `python3 inventory.py --out carpeta` genera `inventory.json`.
 
 ## Licencia
