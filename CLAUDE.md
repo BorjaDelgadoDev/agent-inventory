@@ -86,7 +86,8 @@ lanzar el binario con `AGENT_INVENTORY_SCRIPT` apuntando al del repo.
 
 ## Documentación y textos
 
-- `README.md` (inglés) y `README.es.md` (español) se actualizan a la vez.
+- Un solo `README.md` con los dos idiomas en bloques `<details>` (inglés abierto, español plegado); se actualizan a la
+  vez. Es una excepción a la regla global de dos ficheros. El About del repo va en inglés.
 - Los textos de la interfaz y la salida del escáner van en inglés. La excepción actual son los valores `usuario` y
   `hereda` que genera `inventory.py`; `usuario` forma parte de los ids, así que cambiarlo tiene el efecto descrito
   arriba.
