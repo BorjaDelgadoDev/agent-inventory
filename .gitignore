@@ -4,3 +4,4 @@ inventory.json
 last.json
 changes.json
 .DS_Store
+__pycache__/
