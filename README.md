@@ -20,11 +20,10 @@ Requires macOS 13+, Xcode command line tools and Python 3.
 ```bash
 git clone https://github.com/BorjaDelgadoDev/agent-inventory
 cd agent-inventory
-./scripts/build-app.sh
-open build/AgentInventory.app
+./scripts/install.sh
 ```
 
-The app is signed ad hoc. If macOS blocks it, right-click it and choose Open.
+The script builds the app on your Mac, copies it to `~/Applications` and opens it. To update, run `git pull` and the script again. The app is signed ad hoc, not notarized by Apple, which is why it is built locally.
 
 ## Usage
 
@@ -32,14 +31,20 @@ Click the icon in the menu bar. It shows the number of Claude Code skills; the p
 
 ## Privacy
 
-Everything runs locally and read-only. The scanner only runs `<tool> --version` on a fixed list of tools. For MCP servers it never stores arguments or environment values, only the server name, type, target and how many variables it has. Data is saved in `~/Library/Application Support/AgentInventory/`.
+Everything runs locally and read-only. The scanner only runs `<tool> --version` on a fixed list of tools. For MCP servers it never stores arguments or environment values, only the server name, type, target (program name or host) and how many variables it has. Hook commands are not stored, only a fingerprint to detect changes, and credentials are removed from URLs. Data is saved in `~/Library/Application Support/AgentInventory/`.
 
 ## Configuration
 
 - `AGENT_INVENTORY_PROJECTS`: `:`-separated folders whose subfolders are your projects (default: `~/AndroidStudioProjects`, `~/IdeaProjects`, `~/Projects`, `~/dev`, `~/code`, `~/src`).
 - `AGENT_INVENTORY_SCRIPT`: use another scanner script instead of the bundled one.
 
+An app opened from Finder does not see the variables set in your shell; start it from the terminal to use them. CLI tools are looked up in your `PATH` and in the usual install folders (Homebrew, `~/.local/bin`, Cargo, Go, the Android SDK and a few more).
+
 You can also run the scanner alone: `python3 inventory.py --out some/folder` writes `inventory.json`.
+
+## Contributing
+
+Open a pull request against `main`. To run the tests: `python3 -m unittest discover -s tests`.
 
 ## License
 

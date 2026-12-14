@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the scanner with the macOS Python
+        run: /usr/bin/python3 -m unittest discover -s tests -v
+      - name: Check the scripts
+        run: sh -n scripts/build-app.sh && sh -n scripts/install.sh
+      - name: Build and install the app
+        run: INSTALL_DIR="$RUNNER_TEMP/Applications" ./scripts/install.sh --no-open
