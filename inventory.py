@@ -10,6 +10,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -20,6 +21,7 @@ HOME = Path.home()
 HERE = Path(__file__).resolve().parent
 OUT = HERE
 ID_FORMAT = 2  # Bump when the ids compared between scans change.
+MAX_BYTES = 50 * 1024 * 1024  # Far above any real config file.
 CLAUDE = HOME / ".claude"
 
 SKILL_HOSTS = [
@@ -58,16 +60,56 @@ PROJECT_ROOTS = [Path(x).expanduser() for x in os.environ["AGENT_INVENTORY_PROJE
         HOME / n for n in ("AndroidStudioProjects", "IdeaProjects", "Projects", "dev", "code", "src")]
 
 
-def read_json(path):
+def as_dict(value):
+    """Config files are not ours: any value in them can have an unexpected type."""
+    return value if isinstance(value, dict) else {}
+
+
+def as_list(value):
+    return value if isinstance(value, list) else []
+
+
+def exists(path):
     try:
-        return json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
+        return path.exists()
+    except OSError:  # Name too long, no permission...
+        return False
+
+
+def is_dir(path):
+    try:
+        return path.is_dir()
+    except OSError:
+        return False
+
+
+def children(path):
+    try:
+        return sorted(path.iterdir())
+    except OSError:
+        return []
+
+
+def read_file(path):
+    """Bytes of a regular file of reasonable size: a cloned project can link to /dev/zero."""
+    info = Path(path).stat()
+    if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_BYTES:
+        raise OSError(f"not a readable file: {path}")
+    return Path(path).read_bytes()
+
+
+def read_json(path, kind=dict):
+    """The file's content if it is of the expected type, otherwise an empty one."""
+    try:
+        value = json.loads(read_file(path).decode("utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return kind()
+    return value if isinstance(value, kind) else kind()
 
 
 def frontmatter(path):
     try:
-        text = Path(path).read_text(encoding="utf-8", errors="replace")
+        text = read_file(path).decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n")
     except OSError:
         return {}
     if not text.startswith("---"):
@@ -95,7 +137,7 @@ def frontmatter(path):
 
 def file_hash(path):
     try:
-        return hashlib.sha1(Path(path).read_bytes()).hexdigest()[:8]
+        return hashlib.sha1(read_file(path)).hexdigest()[:8]
     except OSError:
         return ""
 
@@ -126,7 +168,7 @@ def day(path):
 def catalog_origins():
     root = HOME / ".mobiai" / "cache" / "catalog"
     origins = {}
-    if root.is_dir():
+    if is_dir(root):
         for sk in root.rglob("SKILL.md"):
             origins[sk.parent.name] = "Google (via MobiAI)" if "/google/" in str(sk) else "MobiAI"
     return origins
@@ -134,11 +176,9 @@ def catalog_origins():
 
 def scan_skills(root, origins, source=None):
     items = []
-    if not root.is_dir():
-        return items
-    for d in sorted(root.iterdir()):
+    for d in children(root):
         sk = d / "SKILL.md"
-        if d.name.startswith(".") or not sk.exists():
+        if d.name.startswith(".") or not exists(sk):
             continue
         fm = frontmatter(sk)
         name = fm.get("name") or d.name
@@ -154,9 +194,9 @@ def scan_skills(root, origins, source=None):
 
 def scan_md_dir(root, source):
     items = []
-    if not root.is_dir():
-        return items
-    for f in sorted(root.glob("*.md")):
+    for f in children(root):
+        if not f.name.endswith(".md"):
+            continue
         fm = frontmatter(f)
         tools = fm.get("tools", "")
         items.append({
@@ -173,12 +213,12 @@ def text_hash(text):
 
 def flatten_hooks(data, source):
     rows = []
-    for event, groups in (data.get("hooks") or {}).items():
-        for g in groups if isinstance(groups, list) else []:
-            for h in g.get("hooks", []):
+    for event, groups in as_dict(data.get("hooks")).items():
+        for g in map(as_dict, as_list(groups)):
+            for h in map(as_dict, as_list(g.get("hooks"))):
                 rows.append({
-                    "event": event, "matcher": g.get("matcher", ""),
-                    "type": h.get("type", ""),
+                    "event": event, "matcher": str(g.get("matcher", "")),
+                    "type": str(h.get("type", "")),
                     # Never the text: it can carry tokens. The hash is enough to notice changes.
                     "hash": text_hash(h.get("command") or h.get("prompt") or ""),
                     "source": source,
@@ -197,6 +237,13 @@ def safe_url(url):
     return f"{u.scheme}://{u.netloc.rsplit('@', 1)[-1]}{u.path}"
 
 
+def url_host(url):
+    try:
+        return urlparse(safe_url(url)).netloc
+    except ValueError:  # What is left after removing the user can be an invalid URL.
+        return ""
+
+
 def program_name(command):
     """Program only: some configs put the arguments, secrets included, in the same string."""
     command = str(command)
@@ -209,31 +256,31 @@ def program_name(command):
 
 def mcp_rows(servers, source):
     rows = []
-    for name, cfg in (servers or {}).items():
-        cfg = cfg if isinstance(cfg, dict) else {}
+    for name, cfg in as_dict(servers).items():
+        cfg = as_dict(cfg)
         kind = cfg.get("type") or ("stdio" if "command" in cfg else "http" if "url" in cfg else "?")
         if "command" in cfg:
             target = program_name(cfg["command"])
         elif "url" in cfg:
-            target = urlparse(safe_url(cfg["url"])).netloc
+            target = url_host(cfg["url"])
         else:
             target = ""
-        rows.append({"name": name, "type": kind, "target": target,
-                     "env_vars": len(cfg.get("env") or {}), "source": source})
+        rows.append({"name": name, "type": str(kind), "target": target,
+                     "env_vars": len(as_dict(cfg.get("env"))), "source": source})
     return rows
 
 
 def scan_plugins(settings_enabled):
-    data = read_json(CLAUDE / "plugins" / "installed_plugins.json").get("plugins", {})
+    data = as_dict(read_json(CLAUDE / "plugins" / "installed_plugins.json").get("plugins"))
     plugins, skills, agents, commands, hooks, mcps = [], [], [], [], [], []
     for key, entries in data.items():
-        for e in entries if isinstance(entries, list) else []:
-            path = Path(e.get("installPath", ""))
+        for e in map(as_dict, as_list(entries)):
+            path = Path(str(e.get("installPath", "")))
             enabled = settings_enabled.get(key)
             label = f"plugin: {key.split('@')[0]}"
             manifest = read_json(path / ".claude-plugin" / "plugin.json")
             parts = [k for k in ("lspServers", "mcpServers", "hooks") if k in manifest]
-            if (path / ".lsp.json").exists():
+            if exists(path / ".lsp.json"):
                 parts.append("lspServers")
             p_skills = scan_skills(path / "skills", {}, label)
             p_agents = scan_md_dir(path / "agents", label)
@@ -244,9 +291,9 @@ def scan_plugins(settings_enabled):
                                (p_hooks, hooks), (p_mcp, mcps)):
                 extra.extend(lst)
             plugins.append({
-                "name": key, "version": e.get("version", ""), "scope": e.get("scope", ""),
+                "name": key, "version": str(e.get("version", "")), "scope": str(e.get("scope", "")),
                 "enabled": "yes" if enabled else ("no" if enabled is False else "not set"),
-                "installed": (e.get("installedAt") or "")[:10],
+                "installed": str(e.get("installedAt") or "")[:10],
                 "skills": len(p_skills), "agents": len(p_agents), "commands": len(p_cmds),
                 "hooks": len(p_hooks), "mcp": len(p_mcp),
                 "other": ", ".join(parts),
@@ -257,13 +304,14 @@ def scan_plugins(settings_enabled):
 def scan_marketplaces(settings):
     rows = []
     for name, m in read_json(CLAUDE / "plugins" / "known_marketplaces.json").items():
-        src = m.get("source", {})
+        m = as_dict(m)
+        src = as_dict(m.get("source"))
         rows.append({"name": name, "repo": src.get("repo") or safe_url(src.get("url", "")),
-                     "updated": (m.get("lastUpdated") or "")[:10]})
+                     "updated": str(m.get("lastUpdated") or "")[:10]})
     known = {r["name"] for r in rows}
-    for name, m in (settings.get("extraKnownMarketplaces") or {}).items():
+    for name, m in as_dict(settings.get("extraKnownMarketplaces")).items():
         if name not in known:
-            src = m.get("source", {})
+            src = as_dict(as_dict(m).get("source"))
             rows.append({"name": name, "repo": src.get("repo", ""), "updated": "settings only"})
     return rows
 
@@ -297,7 +345,7 @@ def scan_tools():
     apps = []
     for a in APPS:
         for base in (Path("/Applications"), HOME / "Applications"):
-            if (base / a).exists():
+            if exists(base / a):
                 apps.append({"name": a[:-4], "path": str(base / a)})
                 break
     return rows, apps
@@ -306,10 +354,8 @@ def scan_tools():
 def scan_projects(origins):
     rows, skills, agents, hooks, mcps = [], [], [], [], []
     for root in PROJECT_ROOTS:
-        if not root.is_dir():
-            continue
-        for p in sorted(root.iterdir()):
-            if not p.is_dir() or p.name.startswith("."):
+        for p in children(root):
+            if not is_dir(p) or p.name.startswith("."):
                 continue
             c = p / ".claude"
             label = p.name
@@ -321,8 +367,8 @@ def scan_projects(origins):
                 p_hk += flatten_hooks(read_json(c / f), f"project: {label}")
             p_mcp = mcp_rows(read_json(p / ".mcp.json").get("mcpServers"), f"project: {label}")
             wt = c / "worktrees"
-            n_wt = len([x for x in wt.iterdir() if x.is_dir()]) if wt.is_dir() else 0
-            doc = [n for n in ("CLAUDE.md", "AGENTS.md") if (p / n).exists()]
+            n_wt = len([x for x in children(wt) if is_dir(x)])
+            doc = [n for n in ("CLAUDE.md", "AGENTS.md") if exists(p / n)]
             skills += p_sk
             agents += p_ag
             hooks += p_hk
@@ -339,8 +385,8 @@ def collect():
     origins = catalog_origins()
     settings = read_json(CLAUDE / "settings.json")
     local = read_json(CLAUDE / "settings.local.json")
-    enabled = dict(settings.get("enabledPlugins") or {})
-    enabled.update(local.get("enabledPlugins") or {})
+    enabled = dict(as_dict(settings.get("enabledPlugins")))
+    enabled.update(as_dict(local.get("enabledPlugins")))
 
     plugins, p_skills, p_agents, p_cmds, p_hooks, p_mcp = scan_plugins(enabled)
     proj_rows, pr_skills, pr_agents, pr_hooks, pr_mcp = scan_projects(origins)
@@ -366,18 +412,19 @@ def collect():
             + mcp_rows(read_json(HOME / "Library/Application Support/Claude/claude_desktop_config.json")
                        .get("mcpServers"), "desktop app")
             + p_mcp + pr_mcp)
-    for path, proj in (claude_json.get("projects") or {}).items():
-        mcps += mcp_rows(proj.get("mcpServers"), f"~/.claude.json · {Path(path).name}")
+    for path, proj in as_dict(claude_json.get("projects")).items():
+        mcps += mcp_rows(as_dict(proj).get("mcpServers"), f"~/.claude.json · {Path(path).name}")
 
     tools, apps = scan_tools()
-    perms = settings.get("permissions") or {}
+    perms = as_dict(settings.get("permissions"))
+    local_perms = as_dict(local.get("permissions"))
     config = {
         "model": settings.get("model", "(default)"),
         "skillListingBudgetFraction": settings.get("skillListingBudgetFraction", "(default 0.01)"),
-        "permissions_allow": len(perms.get("allow", [])) + len((local.get("permissions") or {}).get("allow", [])),
-        "permissions_deny": len(perms.get("deny", [])),
+        "permissions_allow": len(as_list(perms.get("allow"))) + len(as_list(local_perms.get("allow"))),
+        "permissions_deny": len(as_list(perms.get("deny"))),
         "settings_keys": sorted(settings.keys()),
-        "env": sorted((settings.get("env") or {}).keys()),
+        "env": sorted(as_dict(settings.get("env")).keys()),
     }
     return {
         "generated": time.strftime("%Y-%m-%d %H:%M"),
@@ -403,9 +450,31 @@ def ids(data):
     return out
 
 
+def encodable(value):
+    """JSON allows lone surrogates, which cannot be written as UTF-8: they become "?"."""
+    return json.loads(json.dumps(value, ensure_ascii=False).encode("utf-8", "replace"))
+
+
 def write_private(path, text):
-    path.write_text(text, encoding="utf-8")
-    path.chmod(0o600)  # The umask does not change files that already existed.
+    """Replaces the file in one step, so a failure never leaves it empty or half written."""
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        tmp.chmod(0o600)
+        os.replace(tmp, path)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+
+
+def history_entry(entry):
+    """The app needs these three fields with these types in every entry."""
+    out = {"when": str(entry.get("when", "")),
+           "added": [str(i) for i in as_list(entry.get("added"))],
+           "removed": [str(i) for i in as_list(entry.get("removed"))]}
+    if entry.get("note"):
+        out["note"] = str(entry["note"])
+    return out
 
 
 def without_hooks(items):
@@ -415,17 +484,16 @@ def without_hooks(items):
 def track_changes(data):
     last_file, log_file = OUT / "last.json", OUT / "changes.json"
     current = sorted(ids(data))
-    log = read_json(log_file) if log_file.exists() else []
-    log = log if isinstance(log, list) else []
+    log = [history_entry(e) for e in encodable(read_json(log_file, list)) if isinstance(e, dict)]
     last = read_json(last_file)
     if last.get("format") != ID_FORMAT:
         # Older hook ids contain the command text: drop them from the history and skip hooks once.
         for entry in log:
-            entry["added"] = without_hooks(entry.get("added", []))
-            entry["removed"] = without_hooks(entry.get("removed", []))
-        log = [e for e in log if e["added"] or e["removed"] or e.get("note")]
+            entry["added"] = without_hooks(entry["added"])
+            entry["removed"] = without_hooks(entry["removed"])
+    log = [e for e in log if e["added"] or e["removed"] or e.get("note")]
     if last_file.exists():
-        previous = set(last.get("ids", []))
+        previous = {str(i) for i in encodable(as_list(last.get("ids")))}
         compared = current
         if last.get("format") != ID_FORMAT:
             previous, compared = set(without_hooks(previous)), without_hooks(current)
@@ -453,7 +521,7 @@ def main():
     if "--out" in sys.argv:
         OUT = Path(sys.argv[sys.argv.index("--out") + 1]).expanduser().resolve()
         OUT.mkdir(parents=True, exist_ok=True)
-    data = collect()
+    data = encodable(collect())
     data["changes"] = track_changes(data)
     out = render(data)
     total = sum(len(v) for v in data["skills"].values())
