@@ -20,11 +20,10 @@ Requires macOS 13+, Xcode command line tools and Python 3.
 ```bash
 git clone https://github.com/BorjaDelgadoDev/agent-inventory
 cd agent-inventory
-./scripts/build-app.sh
-open build/AgentInventory.app
+./scripts/install.sh
 ```
 
-The app is signed ad hoc. If macOS blocks it, right-click it and choose Open.
+The script builds the app on your Mac, copies it to `~/Applications` and opens it. To update, run `git pull` and the script again. The app is signed ad hoc, not notarized by Apple, which is why it is built locally.
 
 ## Usage
 
@@ -42,6 +41,10 @@ Everything runs locally and read-only. The scanner only runs `<tool> --version` 
 An app opened from Finder does not see the variables set in your shell; start it from the terminal to use them. CLI tools are looked up in your `PATH` and in the usual install folders (Homebrew, `~/.local/bin`, Cargo, Go, the Android SDK and a few more).
 
 You can also run the scanner alone: `python3 inventory.py --out some/folder` writes `inventory.json`.
+
+## Contributing
+
+Open a pull request against `main`. To run the tests: `python3 -m unittest discover -s tests`.
 
 ## License
 

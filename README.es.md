@@ -20,11 +20,10 @@ Necesita macOS 13+, las herramientas de línea de comandos de Xcode y Python 3.
 ```bash
 git clone https://github.com/BorjaDelgadoDev/agent-inventory
 cd agent-inventory
-./scripts/build-app.sh
-open build/AgentInventory.app
+./scripts/install.sh
 ```
 
-La app va firmada ad hoc. Si macOS la bloquea, haz clic derecho y elige Abrir.
+El script compila la app en tu Mac, la copia a `~/Applications` y la abre. Para actualizar, ejecuta `git pull` y de nuevo el script. La app va firmada ad hoc, sin certificar por Apple, por eso se compila en local.
 
 ## Uso
 
@@ -42,6 +41,10 @@ Todo se ejecuta en local y en modo solo lectura. El escáner solo ejecuta `<herr
 Una app abierta desde Finder no ve las variables definidas en tu terminal; para usarlas, ábrela desde la terminal. Las herramientas de línea de comandos se buscan en tu `PATH` y en las carpetas de instalación habituales (Homebrew, `~/.local/bin`, Cargo, Go, el SDK de Android y algunas más).
 
 También puedes ejecutar el escáner solo: `python3 inventory.py --out carpeta` genera `inventory.json`.
+
+## Contribuir
+
+Abre un pull request contra `main`. Para pasar los tests: `python3 -m unittest discover -s tests`.
 
 ## Licencia
 
