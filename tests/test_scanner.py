@@ -187,5 +187,170 @@ class HostileProjectTest(unittest.TestCase):
                 self.assertTrue(all(isinstance(i, str) for i in entry[key]))
 
 
+class SkillSourcesTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+
+    def skill(self, folder, name):
+        path = self.home / folder / name / "SKILL.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"---\nname: {name}\ndescription: test\n---\n", encoding="utf-8")
+
+    def scan(self):
+        scan(self.home, self.home / "out")
+        return json.loads((self.home / "out" / "inventory.json").read_text(encoding="utf-8"))
+
+    def test_projects_come_from_claude_json_wherever_they_are(self):
+        work = self.home / "Somewhere" / "app"
+        worktree = work / ".claude" / "worktrees" / "wt"
+        self.skill("Somewhere/app/.claude/skills", "in-project")
+        self.skill("Somewhere/app/.claude/worktrees/wt/.claude/skills", "in-worktree")
+        self.skill(".claude/skills", "global")
+        projects = {str(work): {}, str(worktree): {}, str(self.home): {}, str(self.home / "gone"): {},
+                    "relative/path": {}, "bad\u0000path": {}}
+        (self.home / ".claude.json").write_text(json.dumps({"projects": projects}), encoding="utf-8")
+        data = self.scan()
+        self.assertEqual(["app"], [p["name"] for p in data["projects"]])
+        self.assertEqual(["in-project"], [s["name"] for s in data["skills"]["Claude Code · projects"]])
+        self.assertEqual(["global"], [s["name"] for s in data["skills"]["Claude Code"]])
+
+    def test_duplicates_carry_each_copy_tokens(self):
+        work = self.home / "Somewhere" / "app"
+        self.skill("Somewhere/app/.claude/skills", "same")
+        self.skill(".claude/skills", "same")
+        (self.home / ".claude.json").write_text(json.dumps({"projects": {str(work): {}}}), encoding="utf-8")
+        [group] = self.scan()["duplicates"]
+        self.assertEqual({"Claude Code": 2, "project: app · .claude/skills": 2},
+                         {p["where"]: p["tokens"] for p in group["places"]})
+
+    def open_project(self, name="app"):
+        work = self.home / "Somewhere" / name
+        work.mkdir(parents=True, exist_ok=True)
+        (self.home / ".claude.json").write_text(json.dumps({"projects": {str(work): {}}}), encoding="utf-8")
+        return work
+
+    def test_claude_code_uses_the_personal_copy_and_ignores_the_project_one(self):
+        self.open_project()
+        self.skill(".claude/skills", "same")
+        self.skill("Somewhere/app/.claude/skills", "same")
+        [clash] = self.scan()["clashes"]
+        self.assertEqual(("Claude Code", "app", "ignored"), (clash["agent"], clash["project"], clash["outcome"]))
+        self.assertEqual([("~/.claude/skills", True), (".claude/skills", False)],
+                         [(c["folder"], c["used"]) for c in clash["copies"]])
+
+    def test_a_linked_folder_is_one_copy_not_a_clash(self):
+        work = self.open_project()
+        self.skill("Somewhere/app/.agents/skills", "shared")
+        (work / ".claude").mkdir()
+        (work / ".claude" / "skills").symlink_to("../.agents/skills")
+        (self.home / ".cursor").mkdir()  # Cursor reads both folders.
+        data = self.scan()
+        self.assertEqual([], data["clashes"])
+        self.assertEqual([], data["duplicates"])
+
+    def test_codex_loads_both_copies(self):
+        self.open_project()
+        (self.home / ".codex").mkdir()
+        self.skill(".agents/skills", "same")
+        self.skill("Somewhere/app/.agents/skills", "same")
+        [clash] = self.scan()["clashes"]
+        self.assertEqual(("Codex", "loaded_twice", 2), (clash["agent"], clash["outcome"], clash["extra_tokens"]))
+
+    def open_projects(self, *names):
+        projects = {str(self.home / "Somewhere" / n): {} for n in names}
+        (self.home / ".claude.json").write_text(json.dumps({"projects": projects}), encoding="utf-8")
+
+    def test_projects_with_the_same_folder_name_do_not_clash(self):
+        (self.home / ".codex").mkdir()
+        self.skill("Somewhere/x/app/.agents/skills", "same")
+        self.skill("Somewhere/y/app/.agents/skills", "same")
+        self.open_projects("x/app", "y/app")
+        self.assertEqual([], self.scan()["clashes"])
+        self.skill(".agents/skills", "same")
+        # Only Codex: other agents can look installed here if their CLI creates its folder on --version.
+        clashes = [c["project"] for c in self.scan()["clashes"] if c["agent"] == "Codex"]
+        self.assertEqual(["x/app", "y/app"], clashes)
+
+    def test_agents_that_are_not_installed_are_left_out(self):
+        self.open_project()
+        self.skill(".agents/skills", "same")  # Read by Codex, Gemini CLI, Junie... none installed.
+        self.skill("Somewhere/app/.agents/skills", "same")
+        self.assertEqual([], self.scan()["clashes"])
+
+    def test_built_in_cursor_skills_have_cursor_origin(self):
+        self.skill(".cursor/skills-cursor", "shipped")
+        self.skill(".cursor/skills", "mine")
+        data = self.scan()
+        self.assertEqual("Cursor", data["skills"]["Cursor (built-in)"][0]["origin"])
+        self.assertEqual("Own or other", data["skills"]["Cursor"][0]["origin"])
+
+    def latest(self):
+        change = self.scan()["changes"][0]
+        return change["added"], change.get("found", [])
+
+    def test_a_project_just_opened_is_not_an_install(self):
+        self.skill(".claude/skills", "global")
+        self.skill("Somewhere/a/.claude/skills", "one")
+        self.skill("Somewhere/b/.claude/skills", "two")
+        agent = self.home / "Somewhere/b/.claude/agents/helper.md"
+        agent.parent.mkdir(parents=True)
+        agent.write_text("---\nname: helper\n---\n", encoding="utf-8")
+        self.open_projects("a")
+        self.scan()
+        self.open_projects("a", "b")
+        self.assertEqual(([], ["Agent · project: b · helper", "Skill · Claude Code · projects · two"]),
+                         self.latest())
+        self.skill("Somewhere/b/.claude/skills", "three")
+        self.skill("Somewhere/b/.cursor/skills", "four")
+        self.assertEqual((["Skill · Claude Code · projects · three", "Skill · Cursor · projects · four"], []),
+                         self.latest())
+
+    def test_first_skill_of_an_agent_and_plugin_skills_are_installs(self):
+        self.scan()
+        self.skill(".cursor/skills", "first")
+        self.skill("plugin/skills", "from-plugin")
+        installed = self.home / ".claude/plugins/installed_plugins.json"
+        installed.parent.mkdir(parents=True)
+        installed.write_text(json.dumps({"plugins": {"p@m": [{"installPath": str(self.home / "plugin")}]}}),
+                             encoding="utf-8")
+        self.assertEqual((["Plugin · p@m", "Skill · Claude Code · from-plugin", "Skill · Cursor · first"], []),
+                         self.latest())
+
+    def test_upgrade_from_a_scan_without_saved_folders(self):
+        self.skill("Projects/old/.claude/skills", "known")
+        self.scan()
+        last = self.home / "out" / "last.json"
+        data = json.loads(last.read_text(encoding="utf-8"))
+        del data["sources"]
+        last.write_text(json.dumps(data), encoding="utf-8")
+        self.skill("Projects/old/.claude/skills", "installed")
+        self.skill("Projects/old/.agents/skills", "was-there")
+        self.assertEqual((["Skill · Claude Code · projects · installed"],
+                          ["Skill · Shared folder .agents · projects · was-there"]), self.latest())
+
+
+class SkillBudgetTest(unittest.TestCase):
+    def budget(self, settings):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / ".claude" / "settings.json"
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps(settings), encoding="utf-8")
+            scan(tmp, Path(tmp) / "out")
+            config = json.loads((Path(tmp) / "out" / "inventory.json").read_text(encoding="utf-8"))["config"]
+            return config["context_window"], config["skill_budget_tokens"]
+
+    def test_default_is_one_percent_of_200k(self):
+        self.assertEqual((200000, 2000), self.budget({}))
+
+    def test_fraction_and_1m_model(self):
+        self.assertEqual((1000000, 20000), self.budget({"model": "opus[1m]", "skillListingBudgetFraction": 0.02}))
+
+    def test_invalid_fraction_falls_back_to_default(self):
+        for bad in ("0.5", True, 0, 3, None):
+            with self.subTest(bad=bad):
+                self.assertEqual((200000, 2000), self.budget({"skillListingBudgetFraction": bad}))
+
 if __name__ == "__main__":
     unittest.main()

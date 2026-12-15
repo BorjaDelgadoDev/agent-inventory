@@ -5,6 +5,14 @@ enum Tab: String, CaseIterable, Identifiable {
     case overview = "Overview", duplicates = "Duplicates", changes = "Changes"
     var id: String { rawValue }
 
+    func title(_ tr: Tr) -> String {
+        switch self {
+        case .overview: return tr("Overview", "Resumen")
+        case .duplicates: return tr("Duplicates", "Duplicadas")
+        case .changes: return tr("Changes", "Cambios")
+        }
+    }
+
     var symbol: String {
         switch self {
         case .overview: return "square.grid.2x2"
@@ -19,11 +27,15 @@ enum Route: Equatable {
     case tab(Tab)
     case host(String)
     case skills(String)
+    case items(ItemKind)
 }
 
 struct ContentView: View {
     @ObservedObject var store: Store
     @State private var route: Route
+    @AppStorage(AppLanguage.storageKey) private var language: AppLanguage = .system
+
+    private var tr: Tr { Tr(spanish: language.isSpanish) }
 
     init(store: Store, route: Route = .tab(.overview)) {
         self.store = store
@@ -37,7 +49,7 @@ struct ContentView: View {
             } else {
                 PanelHeader(store: store)
                 if store.isScanning { FirstScanView() } else { NoDataView(store: store) }
-                PanelFooter(text: "Scans every 30 minutes")
+                PanelFooter(text: tr("Scans every 30 minutes", "Escanea cada 30 minutos"))
             }
         }
         .padding(EdgeInsets(top: 16, leading: 14, bottom: 10, trailing: 14))
@@ -45,6 +57,7 @@ struct ContentView: View {
         .background(Theme.background)
         .foregroundStyle(Theme.text)
         .environment(\.colorScheme, .dark)
+        .environment(\.tr, tr)
     }
 
     @ViewBuilder
@@ -52,7 +65,7 @@ struct ContentView: View {
         switch route {
         case .tab(let tab):
             PanelHeader(store: store)
-            TabBar(selection: tabBinding, duplicates: inventory.duplicates.count)
+            TabBar(selection: tabBinding, duplicates: inventory.clashingSkillCount)
             if store.failed { ErrorBanner(store: store) }
             switch tab {
             case .overview: OverviewView(inventory: inventory, route: $route)
@@ -66,6 +79,8 @@ struct ContentView: View {
             } else {
                 MissingView(route: $route)
             }
+        case .items(let kind):
+            ItemsView(inventory: inventory, kind: kind, route: $route)
         case .skills(let name):
             if let host = inventory.hosts.first(where: { $0.name == name }) {
                 SkillsView(host: host, route: $route)
@@ -83,11 +98,13 @@ struct ContentView: View {
 
     private func footerText(_ tab: Tab, _ inventory: Inventory) -> String {
         switch tab {
-        case .overview: return "Scans every 30 minutes"
+        case .overview: return tr("Scans every 30 minutes", "Escanea cada 30 minutos")
         case .duplicates:
-            let extra = inventory.duplicates.reduce(0) { $0 + max($1.count - 1, 0) }
-            return extra == 0 ? "Every skill name is unique" : "\(extra) extra copies"
-        case .changes: return "Keeping the last 30 changes"
+            let clashes = inventory.clashes ?? []
+            return clashes.isEmpty
+                ? tr("No agent finds a skill twice", "Ningún agente encuentra una skill dos veces")
+                : tr("Duplicated ", "Duplicadas ") + Inventory.clashPlaces(clashes, tr)
+        case .changes: return tr("Keeping the last 30 changes", "Se guardan los últimos 30 cambios")
         }
     }
 }
@@ -95,6 +112,7 @@ struct ContentView: View {
 // MARK: - Header, tabs and footer
 
 struct PanelHeader: View {
+    @Environment(\.tr) private var tr
     @ObservedObject var store: Store
 
     var body: some View {
@@ -110,6 +128,7 @@ struct PanelHeader: View {
                 ScanStatus(store: store)
             }
             Spacer()
+            SettingsMenu()
             Button { store.refresh() } label: {
                 HStack(spacing: 6) {
                     if store.isScanning {
@@ -117,7 +136,7 @@ struct PanelHeader: View {
                     } else {
                         Image(systemName: "arrow.clockwise").font(.system(size: 11, weight: .semibold))
                     }
-                    Text(store.isScanning ? "Scanning" : "Scan")
+                    Text(store.isScanning ? tr("Scanning", "Escaneando") : tr("Scan", "Escanear"))
                 }
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(store.isScanning ? Theme.secondary : Theme.text)
@@ -136,6 +155,7 @@ struct PanelHeader: View {
 
 /// "Up to date · scanned 4 min ago", or why it isn't.
 struct ScanStatus: View {
+    @Environment(\.tr) private var tr
     @ObservedObject var store: Store
 
     var body: some View {
@@ -156,22 +176,27 @@ struct ScanStatus: View {
     }
 
     private func text(now: Date) -> String {
-        if store.isScanning { return "Scanning…" }
+        if store.isScanning { return tr("Scanning…", "Escaneando…") }
         let date = store.inventory?.generatedDate
         if store.failed {
-            guard let date else { return "Last scan failed" }
-            return "Last scan failed · data from \(date.formatted(date: .omitted, time: .shortened))"
+            guard let date else { return tr("Last scan failed", "Falló el último escaneo") }
+            let time = tr.time(date)
+            return tr("Last scan failed · data from \(time)", "Falló el último escaneo · datos de las \(time)")
         }
-        guard let date else { return "Not scanned yet" }
-        if now.timeIntervalSince(date) < 60 { return "Up to date · scanned just now" }
+        guard let date else { return tr("Not scanned yet", "Aún sin escanear") }
+        if now.timeIntervalSince(date) < 60 {
+            return tr("Up to date · scanned just now", "Al día · escaneado ahora mismo")
+        }
         let formatter = RelativeDateTimeFormatter()
-        formatter.locale = Locale(identifier: "en_US")
+        formatter.locale = tr.locale
         formatter.unitsStyle = .short
-        return "Up to date · scanned \(formatter.localizedString(for: date, relativeTo: now))"
+        let ago = formatter.localizedString(for: date, relativeTo: now)
+        return tr("Up to date · scanned \(ago)", "Al día · escaneado \(ago)")
     }
 }
 
 struct TabBar: View {
+    @Environment(\.tr) private var tr
     @Binding var selection: Tab
     let duplicates: Int
 
@@ -184,7 +209,7 @@ struct TabBar: View {
                         Image(systemName: tab.symbol)
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(active ? Theme.accent : Theme.label)
-                        Text(tab.rawValue)
+                        Text(tab.title(tr))
                         if tab == .duplicates, duplicates > 0 {
                             Text("\(duplicates)")
                                 .font(.system(size: 11, weight: .semibold))
@@ -211,13 +236,14 @@ struct TabBar: View {
 }
 
 struct PanelFooter: View {
+    @Environment(\.tr) private var tr
     let text: String
 
     var body: some View {
         HStack {
             Text(text)
             Spacer()
-            Button("Quit") { NSApplication.shared.terminate(nil) }
+            Button(tr("Quit", "Salir")) { NSApplication.shared.terminate(nil) }
                 .buttonStyle(GhostButtonStyle())
         }
         .font(.system(size: 12, weight: .medium))
@@ -228,6 +254,7 @@ struct PanelFooter: View {
 
 /// Header of a drill-in screen: back button, title and subtitle.
 struct DetailHeader<Leading: View>: View {
+    @Environment(\.tr) private var tr
     let title: String
     let subtitle: String
     let back: () -> Void
@@ -240,7 +267,7 @@ struct DetailHeader<Leading: View>: View {
             }
             .buttonStyle(GhostButtonStyle())
             .foregroundStyle(Theme.mono)
-            .accessibilityLabel("Back")
+            .accessibilityLabel(tr("Back", "Atrás"))
             leading
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(.system(size: 16, weight: .bold))
@@ -254,27 +281,28 @@ struct DetailHeader<Leading: View>: View {
 // MARK: - States
 
 struct ErrorBanner: View {
+    @Environment(\.tr) private var tr
     @ObservedObject var store: Store
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label("The scanner stopped with an error", systemImage: "exclamationmark.triangle")
+            Label(store.failure?.title(tr) ?? "", systemImage: "exclamationmark.triangle")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Theme.warning)
-            Text(store.status)
+            Text(store.failure?.detail(tr) ?? "")
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(Color(hex: 0xE8D9BE))
                 .lineLimit(2)
             HStack(spacing: 8) {
-                Button("Try again") { store.refresh() }
+                Button(tr("Try again", "Reintentar")) { store.refresh() }
                     .buttonStyle(.plain)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Color(hex: 0x1F1708))
                     .padding(.horizontal, 12).frame(height: 26)
                     .background(Theme.warning, in: RoundedRectangle(cornerRadius: 7))
-                Button("Copy details") {
+                Button(tr("Copy details", "Copiar detalles")) {
                     NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(store.status, forType: .string)
+                    NSPasteboard.general.setString(store.failure?.detail(tr) ?? "", forType: .string)
                 }
                 .buttonStyle(GhostButtonStyle())
                 .font(.system(size: 12, weight: .medium))
@@ -292,6 +320,7 @@ struct ErrorBanner: View {
 
 /// Placeholder rows while the very first scan runs.
 struct FirstScanView: View {
+    @Environment(\.tr) private var tr
     @State private var dim = false
 
     var body: some View {
@@ -310,18 +339,20 @@ struct FirstScanView: View {
         }
         .opacity(dim ? 0.5 : 1)
         .onAppear { withAnimation(.easeInOut(duration: 0.8).repeatForever()) { dim = true } }
-        .accessibilityLabel("Scanning")
+        .accessibilityLabel(tr("Scanning", "Escaneando"))
         Spacer()
     }
 }
 
 struct NoDataView: View {
+    @Environment(\.tr) private var tr
     @ObservedObject var store: Store
 
     var body: some View {
         if store.failed { ErrorBanner(store: store) }
-        EmptyState(symbol: "tray", title: "No data yet",
-                   message: "Run a scan to list what each coding agent has installed.")
+        EmptyState(symbol: "tray", title: tr("No data yet", "Aún no hay datos"),
+                   message: tr("Run a scan to list what each coding agent has installed.",
+                               "Escanea para ver qué tiene instalado cada agente de código."))
     }
 }
 
@@ -353,12 +384,14 @@ struct EmptyState: View {
 
 /// Shown if a host disappears from the inventory while its screen is open.
 struct MissingView: View {
+    @Environment(\.tr) private var tr
     @Binding var route: Route
 
     var body: some View {
-        EmptyState(symbol: "questionmark", title: "Not in the last scan",
-                   message: "This agent no longer appears in the inventory.")
-        Button("Back to overview") { route = .tab(.overview) }
+        EmptyState(symbol: "questionmark", title: tr("Not in the last scan", "No está en el último escaneo"),
+                   message: tr("This agent no longer appears in the inventory.",
+                               "Este agente ya no aparece en el inventario."))
+        Button(tr("Back to overview", "Volver al resumen")) { route = .tab(.overview) }
             .buttonStyle(GhostButtonStyle())
             .foregroundStyle(Theme.accent)
     }

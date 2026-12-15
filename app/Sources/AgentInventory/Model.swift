@@ -9,12 +9,52 @@ struct Inventory: Decodable {
         let tokens: Int
         let path: String?
     }
-    struct Agent: Decodable { let name: String; let source: String; let model: String }
-    struct Plugin: Decodable { let name: String; let version: String; let enabled: String }
+    struct Agent: Decodable {
+        let name: String
+        let source: String
+        let model: String
+        let tools: String?
+        let desc: String?
+    }
+    struct Command: Decodable { let name: String; let source: String; let desc: String? }
+    struct Plugin: Decodable {
+        let name: String
+        let version: String
+        let enabled: String
+        let skills: Int?
+        let agents: Int?
+        let commands: Int?
+        let hooks: Int?
+        let mcp: Int?
+    }
     struct Place: Decodable {
         let `where`: String
         let path: String?
         let hash: String?
+    }
+    /// A skill one agent finds more than once by name, in every session or while in one project.
+    struct Clash: Decodable {
+        struct Copy: Decodable {
+            let folder: String
+            let modified: String
+            let path: String?
+            /// For agents that use one copy: whether this is it. Nil when the agent loads all or is undocumented.
+            let used: Bool?
+        }
+
+        let agent: String
+        /// Empty for a clash in every session.
+        let project: String
+        let name: String
+        /// "ignored", "loaded_twice" or "unclear".
+        let outcome: String
+        let identical: Bool
+        let extraTokens: Int
+        let copies: [Copy]
+
+        enum CodingKeys: String, CodingKey {
+            case agent, project, name, outcome, identical, copies, extraTokens = "extra_tokens"
+        }
     }
     struct Duplicate: Decodable {
         let name: String
@@ -31,6 +71,8 @@ struct Inventory: Decodable {
         let when: String
         let added: [String]
         let removed: [String]
+        /// What a folder or project read for the first time holds: it was there before, not installed now.
+        let found: [String]?
         let note: String?
     }
     struct Hook: Decodable { let event: String }
@@ -46,15 +88,27 @@ struct Inventory: Decodable {
         }
     }
 
+    struct Config: Decodable {
+        let contextWindow: Int?
+        let skillBudgetTokens: Int?
+
+        enum CodingKeys: String, CodingKey {
+            case contextWindow = "context_window", skillBudgetTokens = "skill_budget_tokens"
+        }
+    }
+
     let generated: String
+    let config: Config?
     let skills: [String: [Skill]]
     let agents: [Agent]
+    let commands: [Command]?
     let plugins: [Plugin]
     let duplicates: [Duplicate]
     let hooks: [Hook]
     let mcp: [Mcp]
     let tools: [Tool]
     let changes: [Change]
+    let clashes: [Clash]?
 
     var claudeSkillCount: Int { skills["Claude Code"]?.count ?? 0 }
     var claudeSkillTokens: Int { skills["Claude Code"]?.reduce(0) { $0 + $1.tokens } ?? 0 }
@@ -88,16 +142,32 @@ extension Inventory {
         "OpenCode": "opencode", "Codex": "codex",
     ]
 
+    /// The host a project skill folder belongs to: "Cursor · projects" is Cursor's. Nil for other folders.
+    static func projectHost(_ key: String) -> String? {
+        let suffix = " · projects"
+        guard key.hasSuffix(suffix) else { return nil }
+        let host = String(key.dropLast(suffix.count))
+        return host == "Shared folder .agents" ? "Shared folder ~/.agents" : host
+    }
+
+    /// Skills that clash inside some agent; an older scanner only grouped them by name.
+    var clashingSkillCount: Int {
+        guard let clashes else { return duplicates.count }
+        return Set(clashes.map(\.name)).count
+    }
+
     /// Hosts with skills or an installed CLI, Claude Code first, then by size.
     var hosts: [Host] {
         var own: [String: [Skill]] = [:]
         var builtIn: [String: [Skill]] = [:]
         var project: [String: [Skill]] = [:]
         for (key, list) in skills {
-            switch key {
-            case "Claude Code · projects": project["Claude Code", default: []] += list
-            case "Cursor (built-in)": builtIn["Cursor", default: []] += list
-            default: own[key, default: []] += list
+            if let host = Self.projectHost(key) {
+                project[host, default: []] += list
+            } else if key == "Cursor (built-in)" {
+                builtIn["Cursor", default: []] += list
+            } else {
+                own[key, default: []] += list
             }
         }
         let names = Set(own.keys).union(builtIn.keys).union(project.keys)
@@ -125,6 +195,9 @@ extension Inventory {
         let number = words.first { $0.first?.isNumber == true } ?? words.first
         return number.map { String($0.drop { $0 == "v" }) }
     }
+
+    /// Tokens Claude Code sets aside for its skill list, if the scanner worked it out.
+    var skillBudget: Int? { config?.skillBudgetTokens.flatMap { $0 > 0 ? $0 : nil } }
 
     var installedToolCount: Int { tools.filter(\.installed).count }
 

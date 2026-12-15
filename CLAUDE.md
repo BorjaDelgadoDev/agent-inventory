@@ -18,6 +18,8 @@ Dos piezas que solo se comunican por ficheros JSON:
     de escaneo, error y sin datos.
   - `OverviewView.swift`, `HostViews.swift` (detalle de un agente y lista de skills) y `HistoryViews.swift`
     (Duplicates y Changes): las pantallas.
+  - `ItemViews.swift`: listas de agentes y subagentes, comandos y plugins de Claude Code.
+  - `Language.swift`: idioma de la interfaz (`Tr`) y menú de ajustes.
   - `Theme.swift`: colores y componentes comunes. `Host` (en `Model.swift`) agrupa las carpetas de skills por
     agente.
 - `scripts/build-app.sh`: compila, monta `build/AgentInventory.app`, copia `inventory.py` dentro, genera el
@@ -77,8 +79,19 @@ lanzar el binario con `AGENT_INVENTORY_SCRIPT` apuntando al del repo.
   falten hacen fallar la decodificación entera y la app se queda con los datos anteriores o sin datos, sin avisar.
 - El formato de los ids de `ids()` (`Skill · host · nombre`, etc.) es lo que se compara entre escaneos. Cambiarlo hace
   que el siguiente escaneo marque todo como quitado y añadido.
+- `last.json` guarda también `sources`: las carpetas de skills y los proyectos que ha leído el escáner, aunque
+  estén vacíos. Lo que aparece en uno que no está ahí (skills, agentes, hooks y MCP de un proyecto recién
+  abierto, por ejemplo) va a `found` en `changes.json`, no a `added`, y no genera notificación. Las skills de
+  un plugin nuevo sí van a `added`.
 
 ## Cosas que no se ven a simple vista
+
+- `AGENT_SKILLS` en `inventory.py` dice qué carpetas de skills lee cada agente, en orden de prioridad, y qué
+  hace si dos tienen el mismo nombre. Sale de la documentación de cada agente (diciembre de 2026); revísala si
+  un agente cambia. Varios leen carpetas de otros (`~/.claude/skills`, `.agents/skills`). Las carpetas de
+  proyecto (`<Agente> · projects`) se agrupan bajo su agente en `Inventory.projectHost()`.
+- Qué agentes están instalados se decide antes de ejecutar ningún `--version`: algunas herramientas crean su
+  carpeta (`~/.gemini`, `~/.codex`) al arrancar y parecerían instaladas por culpa del propio escaneo.
 
 - Una app abierta desde Finder, el Dock o como ítem de inicio no hereda el entorno de la terminal (`open` lanzado
   desde la terminal sí lo hereda, según `man open`):
@@ -86,6 +99,8 @@ lanzar el binario con `AGENT_INVENTORY_SCRIPT` apuntando al del repo.
     SDK de Android…). Una herramienta instalada en otra carpeta (por ejemplo, con `nvm`) no aparece en la app hasta
     añadir su carpeta ahí.
   - `AGENT_INVENTORY_PROJECTS` y `AGENT_INVENTORY_SCRIPT` no llegan. Para usarlas, lanza la app desde la terminal.
+    Los proyectos no dependen de ella: el escáner también toma las carpetas que lista `projects` en
+    `~/.claude.json` (sin worktrees ni la carpeta personal, que contarían skills dos veces).
 - `inventory.json` contiene rutas locales, nombres de proyectos y descripciones de skills y agentes. No lo
   subas al repo ni lo pegues en issues o PRs.
 
@@ -93,6 +108,9 @@ lanzar el binario con `AGENT_INVENTORY_SCRIPT` apuntando al del repo.
 
 - Un solo `README.md` con los dos idiomas en bloques `<details>` (inglés abierto, español plegado); se actualizan a la
   vez. Es una excepción a la regla global de dos ficheros. El About del repo va en inglés.
-- Los textos de la interfaz y la salida del escáner van en inglés. La excepción actual son los valores `usuario` y
-  `hereda` que genera `inventory.py`; `usuario` forma parte de los ids, así que cambiarlo tiene el efecto descrito
-  arriba.
+- La salida del escáner va en inglés. La excepción son los valores `usuario` y `hereda` que genera `inventory.py`;
+  `usuario` forma parte de los ids, así que cambiarlo tiene el efecto descrito arriba. La app los traduce solo al
+  mostrarlos, con `Tr.value()`.
+- La interfaz está en inglés y en español: cada texto visible va como par `tr("English", "Español")`, con
+  `@Environment(\.tr)` en las vistas y `Tr.current` fuera de ellas. Un texto nuevo sin su par se queda en inglés
+  aunque el usuario elija español. Las descripciones y los nombres no se traducen.

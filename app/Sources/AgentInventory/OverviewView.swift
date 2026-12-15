@@ -1,13 +1,15 @@
 import SwiftUI
 
 struct OverviewView: View {
+    @Environment(\.tr) private var tr
     let inventory: Inventory
     @Binding var route: Route
     @State private var query = ""
     @FocusState private var searching: Bool
 
     var body: some View {
-        SearchField(text: $query, prompt: "Filter skills, agents, MCP…", focus: $searching)
+        SearchField(text: $query, prompt: tr("Filter skills, agents, MCP…", "Filtrar skills, agentes, MCP…"),
+                    focus: $searching)
         ScrollView {
             VStack(spacing: 10) {
                 if query.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -26,14 +28,14 @@ struct OverviewView: View {
 
     private var agents: some View {
         Card {
-            SectionTitle("Installed agents")
+            SectionTitle(tr("Installed agents", "Agentes instalados"))
             ForEach(inventory.hosts) { host in
                 RowButton { route = .host(host.name) } label: {
                     HStack(spacing: 12) {
                         HostTile(name: host.name)
                         VStack(alignment: .leading, spacing: 3) {
                             HStack(spacing: 5) {
-                                Text(host.name).font(.system(size: 14, weight: .semibold))
+                                Text(tr.value(host.name)).font(.system(size: 14, weight: .semibold))
                                 if let version = host.version {
                                     Text("v\(version)").font(.system(size: 12)).foregroundStyle(Theme.secondary)
                                 }
@@ -42,9 +44,11 @@ struct OverviewView: View {
                         }
                         Spacer(minLength: 8)
                         if host.tokens > 0 {
-                            Text("\(tokenText(host.tokens)) tok")
+                            let budget = host.isClaudeCode ? inventory.skillBudget : nil
+                            Text(budget.map { "\(tokenText(host.tokens))/\(tokenText($0)) tok" }
+                                 ?? "\(tokenText(host.tokens)) tok")
                                 .font(.system(size: 11, weight: .medium, design: .monospaced))
-                                .foregroundStyle(Theme.mono)
+                                .foregroundStyle(budget.map { Theme.budget(host.tokens, of: $0) } ?? Theme.mono)
                                 .padding(.horizontal, 7).padding(.vertical, 3)
                                 .background(Theme.background, in: RoundedRectangle(cornerRadius: 6))
                         }
@@ -55,7 +59,7 @@ struct OverviewView: View {
                 }
             }
             if inventory.hosts.isEmpty {
-                Text("No coding agents found.")
+                Text(tr("No coding agents found.", "No se encontraron agentes de código."))
                     .font(.system(size: 13)).foregroundStyle(Theme.secondary).padding(8)
             }
         }
@@ -63,12 +67,12 @@ struct OverviewView: View {
 
     private var glance: some View {
         Card(padding: EdgeInsets(top: 12, leading: 8, bottom: 14, trailing: 8)) {
-            SectionTitle("At a glance")
+            SectionTitle(tr("At a glance", "De un vistazo"))
             HStack(alignment: .top, spacing: 8) {
                 stat("\(inventory.plugins.count)", "Plugins")
                 stat("\(inventory.hooks.count)", "Hooks")
                 stat("\(inventory.mcp.count)", "MCP")
-                stat("\(inventory.installedToolCount)", "CLI tools", of: inventory.tools.count)
+                stat("\(inventory.installedToolCount)", tr("CLI tools", "Herramientas CLI"), of: inventory.tools.count)
             }
             .padding(.horizontal, 8)
         }
@@ -90,7 +94,7 @@ struct OverviewView: View {
     /// What needs a look: duplicates and the latest change. Shown above everything else.
     private var sinceLastScan: some View {
         Card {
-            SectionTitle("Needs a look")
+            SectionTitle(tr("Needs a look", "Para revisar"))
             ForEach(attention, id: \.text) { item in
                 RowButton { route = .tab(item.tab) } label: {
                     HStack(spacing: 12) {
@@ -109,18 +113,19 @@ struct OverviewView: View {
 
     private var attention: [(text: String, detail: String, color: Color, tab: Tab)] {
         var items: [(String, String, Color, Tab)] = []
-        let dups = inventory.duplicates
-        if !dups.isEmpty {
-            let differing = dups.filter { !$0.identical }.count
-            items.append(("\(dups.count) duplicated skill\(dups.count == 1 ? "" : "s")",
-                          differing == 0 ? " · all identical" : differing == dups.count ? " · all differ" : " · \(differing) differ",
+        let clashing = inventory.clashingSkillCount
+        if clashing > 0 {
+            items.append((tr("\(clashing) duplicated skill\(clashing == 1 ? "" : "s")",
+                             "\(clashing) skill\(clashing == 1 ? "" : "s") duplicada\(clashing == 1 ? "" : "s")"),
+                          inventory.clashes.map { " · " + Inventory.clashPlaces($0, tr) } ?? "",
                           Theme.warning, .duplicates))
         }
         // Only recent changes need a look; older ones stay in the Changes tab.
         if let change = inventory.changes.first, !(change.added.isEmpty && change.removed.isEmpty),
            let date = Inventory.parse(change.when), Date().timeIntervalSince(date) < 7 * 24 * 3600 {
-            items.append(("\(change.added.count) added, \(change.removed.count) removed",
-                          " · \(changeTitle(change.when))", Theme.accent, .changes))
+            items.append((tr("\(change.added.count) added, \(change.removed.count) removed",
+                             "\(change.added.count) añadidos, \(change.removed.count) quitados"),
+                          " · \(changeTitle(change.when, tr))", Theme.accent, .changes))
         }
         return items.map { (text: $0.0, detail: $0.1, color: $0.2, tab: $0.3) }
     }
@@ -129,18 +134,23 @@ struct OverviewView: View {
         var parts: [String] = []
         let own = host.skills.count - host.builtInCount
         if own > 0 { parts.append("\(own) skill\(own == 1 ? "" : "s")") }
-        if host.builtInCount > 0 { parts.append("\(host.builtInCount) built-in") }
-        if !host.isClaudeCode, !host.projectSkills.isEmpty { parts.append("\(host.projectSkills.count) in projects") }
+        if host.builtInCount > 0 { parts.append(tr("\(host.builtInCount) built-in", "\(host.builtInCount) integradas")) }
+        if !host.isClaudeCode, !host.projectSkills.isEmpty {
+            parts.append(tr("\(host.projectSkills.count) in projects", "\(host.projectSkills.count) en proyectos"))
+        }
         if host.isClaudeCode {
-            if !inventory.agents.isEmpty { parts.append("\(inventory.agents.count) agents") }
+            if !inventory.agents.isEmpty {
+                parts.append(tr("\(inventory.agents.count) agents", "\(inventory.agents.count) agentes"))
+            }
             if !inventory.mcp.isEmpty { parts.append("\(inventory.mcp.count) MCP") }
         }
-        return parts.isEmpty ? "No skills" : parts.joined(separator: " · ")
+        return parts.isEmpty ? tr("No skills", "Sin skills") : parts.joined(separator: " · ")
     }
 }
 
 /// Text field with a magnifier, focused with ⌘F.
 struct SearchField: View {
+    @Environment(\.tr) private var tr
     @Binding var text: String
     let prompt: String
     var focus: FocusState<Bool>.Binding
@@ -164,7 +174,7 @@ struct SearchField: View {
                 Button { text = "" } label: { Image(systemName: "xmark.circle.fill") }
                     .buttonStyle(.plain)
                     .foregroundStyle(Theme.label)
-                    .accessibilityLabel("Clear filter")
+                    .accessibilityLabel(tr("Clear filter", "Borrar filtro"))
             }
         }
         .padding(.horizontal, 12)
@@ -183,6 +193,7 @@ struct SearchField: View {
 
 /// Everything whose name contains the query, grouped by kind.
 struct SearchResults: View {
+    @Environment(\.tr) private var tr
     let inventory: Inventory
     let query: String
     @Binding var route: Route
@@ -195,8 +206,9 @@ struct SearchResults: View {
         let servers = inventory.mcp.filter { matches($0.name) }
 
         if skills.isEmpty && agents.isEmpty && servers.isEmpty {
-            EmptyState(symbol: "magnifyingglass", title: "No matches",
-                       message: "Nothing installed is called “\(query)”.")
+            EmptyState(symbol: "magnifyingglass", title: tr("No matches", "Sin resultados"),
+                       message: tr("Nothing installed is called “\(query)”.",
+                                   "No hay nada instalado que se llame «\(query)»."))
                 .frame(height: 260)
         }
         if !skills.isEmpty {
@@ -204,7 +216,7 @@ struct SearchResults: View {
                 SectionTitle("Skills · \(skills.count)")
                 ForEach(skills.prefix(30), id: \.id) { item in
                     RowButton { revealInFinder(item.skill.path) } label: {
-                        ResultRow(name: item.skill.name, detail: "\(item.host) · \(item.skill.origin)",
+                        ResultRow(name: item.skill.name, detail: "\(item.host) · \(tr.value(item.skill.origin))",
                                   trailing: tokenText(item.skill.tokens))
                     }
                 }
@@ -212,15 +224,16 @@ struct SearchResults: View {
         }
         if !agents.isEmpty {
             Card {
-                SectionTitle("Agents · \(agents.count)")
+                SectionTitle(tr("Agents · \(agents.count)", "Agentes · \(agents.count)"))
                 ForEach(Array(agents.enumerated()), id: \.offset) { _, agent in
-                    ResultRow(name: agent.name, detail: agent.source, trailing: agent.model).padding(8)
+                    ResultRow(name: agent.name, detail: tr.value(agent.source), trailing: tr.value(agent.model))
+                        .padding(8)
                 }
             }
         }
         if !servers.isEmpty {
             Card {
-                SectionTitle("MCP servers · \(servers.count)")
+                SectionTitle(tr("MCP servers · \(servers.count)", "Servidores MCP · \(servers.count)"))
                 ForEach(Array(servers.enumerated()), id: \.offset) { _, server in
                     ResultRow(name: server.name, detail: server.target ?? "", trailing: server.type ?? "").padding(8)
                 }

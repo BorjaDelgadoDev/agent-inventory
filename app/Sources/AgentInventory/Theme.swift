@@ -21,6 +21,13 @@ enum Theme {
     static let accentWell = Color(hex: 0x1C2B26)
     static let warning = Color(hex: 0xF5B454)
     static let warningWell = Color(hex: 0x3A2E1A)
+    static let danger = Color(hex: 0xF07A6E)
+
+    /// Green while the skill list fits its budget, amber from 80 %, red past it.
+    static func budget(_ used: Int, of budget: Int) -> Color {
+        let share = Double(used) / Double(max(budget, 1))
+        return share >= 1 ? danger : share >= 0.8 ? warning : accent
+    }
 
     static let panelWidth: CGFloat = 400
     static let panelHeight: CGFloat = 580
@@ -166,7 +173,8 @@ struct Tag: View {
 
     /// "project: my-project" becomes "my-project"; anything long is cut to 18 characters.
     static func short(_ text: String) -> String {
-        let plain = text.hasPrefix("project: ") ? String(text.dropFirst(9)) : text
+        let plain = text.hasPrefix("project: ") ? String(text.dropFirst(9))
+            : text.hasPrefix("proyecto: ") ? String(text.dropFirst(10)) : text
         return plain.count > 18 ? String(plain.prefix(17)) + "…" : plain
     }
 }

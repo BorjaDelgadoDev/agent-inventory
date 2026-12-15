@@ -1,15 +1,41 @@
 import Foundation
 import UserNotifications
 
+/// Why the panel has no fresh data. Kept as a case so its text follows the interface language.
+enum ScanFailure {
+    /// The scanner's own message, in English.
+    case scanner(String)
+    case missingScript
+    case unreadable
+
+    func title(_ tr: Tr) -> String {
+        switch self {
+        case .scanner: return tr("The scanner stopped with an error", "El escáner se detuvo con un error")
+        case .missingScript: return tr("The scanner could not start", "No se pudo iniciar el escáner")
+        case .unreadable: return tr("The scan results could not be read", "No se pudo leer el resultado del escaneo")
+        }
+    }
+
+    func detail(_ tr: Tr) -> String {
+        switch self {
+        case .scanner(let message): return message
+        case .missingScript: return tr("Scanner script not found", "No se encuentra el script del escáner")
+        case .unreadable:
+            return tr("inventory.json does not have the expected format",
+                      "inventory.json no tiene el formato esperado")
+        }
+    }
+}
+
 /// Loads the inventory, runs the scanner and notifies about changes.
 @MainActor
 final class Store: ObservableObject {
     @Published var inventory: Inventory?
-    @Published var status = ""
+    @Published var failure: ScanFailure?
     @Published var isScanning = false
 
-    /// The last scan failed; `status` holds the reason.
-    var failed: Bool { !isScanning && !status.isEmpty }
+    /// The last scan failed; `failure` holds the reason.
+    var failed: Bool { !isScanning && failure != nil }
 
     private let dataDir: URL = FileManager.default
         .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -42,18 +68,18 @@ final class Store: ObservableObject {
         if let decoded = try? JSONDecoder().decode(Inventory.self, from: data) {
             inventory = decoded
         } else {
-            status = "inventory.json could not be read"
+            failure = .unreadable
         }
     }
 
     func refresh(notify: Bool = true) {
         guard !isScanning else { return }
         guard let script = scriptURL else {
-            status = "Scanner script not found"
+            failure = .missingScript
             return
         }
         isScanning = true
-        status = ""
+        failure = nil
         let out = dataDir.path
         Task.detached {
             let process = Process()
@@ -62,21 +88,21 @@ final class Store: ObservableObject {
             process.standardOutput = FileHandle.nullDevice
             let errors = Pipe()
             process.standardError = errors
-            var failure: String?
+            var message: String?
             do {
                 try process.run()
                 process.waitUntilExit()
                 if process.terminationStatus != 0 {
                     let text = String(data: errors.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)
-                    failure = String((text ?? "scan failed").suffix(200))
+                    message = String((text ?? "scan failed").suffix(200))
                 }
             } catch {
-                failure = error.localizedDescription
+                message = error.localizedDescription
             }
-            let result = failure
+            let result = message
             await MainActor.run {
                 self.isScanning = false
-                self.status = result ?? ""
+                self.failure = result.map { .scanner($0) }
                 if result == nil {
                     self.load()
                     if notify { self.notifyIfChanged() }
@@ -92,7 +118,8 @@ final class Store: ObservableObject {
         UserDefaults.standard.set(latest.when, forKey: seenKey)
         let content = UNMutableNotificationContent()
         content.title = "Agent Inventory"
-        content.body = "\(latest.added.count) added, \(latest.removed.count) removed"
+        content.body = Tr.current("\(latest.added.count) added, \(latest.removed.count) removed",
+                                  "\(latest.added.count) añadidos, \(latest.removed.count) quitados")
         UNUserNotificationCenter.current().add(
             UNNotificationRequest(identifier: latest.when, content: content, trigger: nil))
     }

@@ -22,6 +22,7 @@ HERE = Path(__file__).resolve().parent
 OUT = HERE
 ID_FORMAT = 2  # Bump when the ids compared between scans change.
 MAX_BYTES = 50 * 1024 * 1024  # Far above any real config file.
+DEFAULT_SKILL_BUDGET = 0.01  # Claude Code's default skillListingBudgetFraction.
 CLAUDE = HOME / ".claude"
 
 SKILL_HOSTS = [
@@ -35,6 +36,46 @@ SKILL_HOSTS = [
     ("Codex", HOME / ".codex" / "skills", ["codex"]),
     ("Junie", HOME / ".junie" / "skills", []),
 ]
+
+# Skill folders inside a project. A label ending in " · projects" holds the skills of every project.
+PROJECT_SKILL_DIRS = [
+    ("Claude Code · projects", ".claude/skills"),
+    ("Shared folder .agents · projects", ".agents/skills"),
+    ("Cursor · projects", ".cursor/skills"),
+    ("Codex · projects", ".codex/skills"),
+    ("Gemini CLI · projects", ".gemini/skills"),
+    ("OpenCode · projects", ".opencode/skills"),
+    ("GitHub Copilot · projects", ".github/skills"),
+    ("Junie · projects", ".junie/skills"),
+]
+
+# The skill folders each agent reads, highest priority first, from each agent's docs (December 2026).
+# Several read other agents' folders too. "rule" is what happens when two of them hold a skill with the
+# same name: "first" uses the first one in this order and ignores the rest, "both" loads every copy,
+# "unknown" when the docs do not say. An agent counts only if its "home" folder exists.
+AGENT_SKILLS = [
+    {"agent": "Claude Code", "home": CLAUDE, "rule": "first",
+     "reads": ["Claude Code", "Claude Code · projects"]},
+    {"agent": "Codex", "home": HOME / ".codex", "rule": "both",
+     "reads": ["Shared folder .agents · projects", "Shared folder ~/.agents", "Codex"]},
+    {"agent": "Cursor", "home": HOME / ".cursor", "rule": "unknown",
+     "reads": ["Cursor · projects", "Shared folder .agents · projects", "Claude Code · projects",
+               "Codex · projects", "Cursor", "Cursor (built-in)", "Shared folder ~/.agents", "Claude Code",
+               "Codex"]},
+    {"agent": "Gemini CLI", "home": HOME / ".gemini", "rule": "first",
+     "reads": ["Shared folder .agents · projects", "Gemini CLI · projects", "Shared folder ~/.agents", "Gemini CLI"]},
+    {"agent": "OpenCode", "home": HOME / ".config" / "opencode", "rule": "first",
+     "reads": ["OpenCode · projects", "OpenCode", "Shared folder .agents · projects", "Shared folder ~/.agents",
+               "Claude Code · projects", "Claude Code"]},
+    {"agent": "GitHub Copilot", "home": HOME / ".copilot", "rule": "unknown",
+     "reads": ["GitHub Copilot · projects", "Claude Code · projects", "Shared folder .agents · projects",
+               "GitHub Copilot", "Claude Code", "Shared folder ~/.agents"]},
+    {"agent": "Junie", "home": HOME / ".junie", "rule": "first",
+     "reads": ["Junie · projects", "Shared folder .agents · projects", "Junie", "Shared folder ~/.agents"]},
+]
+
+# Origin for skills that ship with an agent, so they are not shown as the user's own.
+BUILT_IN_ORIGIN = {"Cursor (built-in)": "Cursor"}
 
 TOOLS = [
     "claude", "gemini", "opencode", "codex", "cursor", "mobiai", "android",
@@ -142,16 +183,101 @@ def file_hash(path):
         return ""
 
 
+def real_path(path):
+    """Where a path really points. A folder linked to another (.claude/skills -> .agents/skills, a common
+    way to share skills between agents) holds the same files, which are one skill, not two copies."""
+    try:
+        return os.path.realpath(path)
+    except (OSError, ValueError):
+        return path
+
+
+def unique_files(pairs, path_of):
+    seen, out = set(), []
+    for item in pairs:
+        key = real_path(path_of(item))
+        if key not in seen:
+            seen.add(key)
+            out.append(item)
+    return out
+
+
+def folder_of(host):
+    """The folder a skills label stands for, as the user would write it."""
+    for label, folder in PROJECT_SKILL_DIRS:
+        if label == host:
+            return folder
+    for label, root, _ in SKILL_HOSTS:
+        if label == host:
+            return str(root).replace(str(HOME), "~", 1)
+    return host
+
+
+def installed_agents():
+    """Agents whose folder exists. Checked before running any `--version`: some tools create their folder
+    on first run, which would make an agent look installed because of the scan itself."""
+    return {a["agent"] for a in AGENT_SKILLS if is_dir(a["home"])}
+
+
+def project_names(paths):
+    """Path -> folder name, with the parent folder in front when two projects share the name."""
+    names = [Path(p).name for p in paths]
+    return {p: name if names.count(name) == 1 else f"{Path(p).parent.name}/{name}"
+            for p, name in zip(paths, names)}
+
+
+def find_clashes(skills, installed):
+    """Skills an agent finds twice by name in the same session: everywhere, or while in one project.
+
+    Plugin skills are left out: Claude Code namespaces them, so they never share a name with others.
+    """
+    projects = sorted({s["project"] for host, items in skills.items() if host.endswith(" · projects") for s in items})
+    names = project_names(projects)
+    out = []
+    for agent in AGENT_SKILLS:
+        if agent["agent"] not in installed:
+            continue
+        for project in [None] + projects:
+            found = {}
+            for host in agent["reads"]:
+                in_project = host.endswith(" · projects")
+                for s in skills.get(host, []):
+                    if s["origin"].startswith("plugin: "):
+                        continue
+                    if in_project and s["project"] != project:
+                        continue
+                    found.setdefault(s["name"].lower(), []).append((host, s))
+            for name, copies in sorted(found.items()):
+                copies = unique_files(copies, lambda c: c[1]["path"])
+                # Clashes between global folders are listed once, for every session, not again per project.
+                if len(copies) < 2 or (project and not any(h.endswith(" · projects") for h, _ in copies)):
+                    continue
+                rule = agent["rule"]
+                outcome = {"first": "ignored", "both": "loaded_twice"}.get(rule, "unclear")
+                out.append({
+                    "agent": agent["agent"], "project": names.get(project, ""), "name": name, "outcome": outcome,
+                    "identical": len({s["hash"] for _, s in copies}) == 1,
+                    "extra_tokens": sum(s["tokens"] for _, s in copies[1:]) if rule == "both" else 0,
+                    "copies": [{"folder": folder_of(h), "origin": s["origin"], "tokens": s["tokens"],
+                                "modified": s["modified"], "path": s["path"],
+                                "used": (i == 0) if rule == "first" else None}
+                               for i, (h, s) in enumerate(copies)],
+                })
+    return out
+
+
 def find_duplicates(skills):
     groups = {}
     for host, items in skills.items():
         for s in items:
             groups.setdefault(s["name"].lower(), []).append({
-                "where": host if not s["origin"].startswith("project") else s["origin"],
+                "where": host if not s["origin"].startswith("project") else f"{s['origin']} · {folder_of(host)}",
                 "origin": s["origin"], "hash": s["hash"], "modified": s["modified"], "path": s["path"],
+                "tokens": s["tokens"],
             })
     out = []
     for name, places in sorted(groups.items()):
+        places = unique_files(places, lambda p: p["path"])
         if len(places) > 1:
             out.append({"name": name, "count": len(places),
                         "identical": len({p["hash"] for p in places}) == 1, "places": places})
@@ -351,37 +477,79 @@ def scan_tools():
     return rows, apps
 
 
-def scan_projects(origins):
-    rows, skills, agents, hooks, mcps = [], [], [], [], []
-    for root in PROJECT_ROOTS:
-        for p in children(root):
-            if not is_dir(p) or p.name.startswith("."):
-                continue
-            c = p / ".claude"
-            label = p.name
-            p_sk = scan_skills(c / "skills", origins, f"project: {label}")
-            p_ag = scan_md_dir(c / "agents", f"project: {label}")
-            p_cmd = scan_md_dir(c / "commands", f"project: {label}")
-            p_hk = []
-            for f in ("settings.json", "settings.local.json"):
-                p_hk += flatten_hooks(read_json(c / f), f"project: {label}")
-            p_mcp = mcp_rows(read_json(p / ".mcp.json").get("mcpServers"), f"project: {label}")
-            wt = c / "worktrees"
-            n_wt = len([x for x in children(wt) if is_dir(x)])
-            doc = [n for n in ("CLAUDE.md", "AGENTS.md") if exists(p / n)]
-            skills += p_sk
-            agents += p_ag
-            hooks += p_hk
-            mcps += p_mcp
-            rows.append({
-                "name": label, "skills": len(p_sk), "agents": len(p_ag), "commands": len(p_cmd),
-                "hooks": len(p_hk), "mcp": len(p_mcp), "worktrees": n_wt,
-                "docs": ", ".join(doc), "path": str(p),
-            })
+def skill_budget(settings):
+    """Tokens Claude Code sets aside for its skill list: a fraction of the model's context window.
+
+    An estimate: the window is 1M for a model named with [1m] and 200k otherwise.
+    """
+    fraction = settings.get("skillListingBudgetFraction")
+    if isinstance(fraction, bool) or not isinstance(fraction, (int, float)) or not 0 < fraction <= 1:
+        fraction = DEFAULT_SKILL_BUDGET
+    window = 1000000 if "[1m]" in str(settings.get("model", "")) else 200000
+    return {"context_window": window, "skill_budget_tokens": int(window * fraction)}
+
+
+def project_dirs(claude_json):
+    """Folders inside PROJECT_ROOTS, plus every folder Claude Code was opened in, wherever it is.
+
+    ~/.claude.json lists the latter under "projects". Worktrees and the home folder are left out:
+    they would count the same skills twice.
+    """
+    found = [p for root in PROJECT_ROOTS for p in children(root) if not p.name.startswith(".") and is_dir(p)]
+    for key in as_dict(claude_json.get("projects")):
+        try:
+            p = Path(str(key))
+            if p.is_absolute() and p != HOME and "/.claude/worktrees/" not in str(p) and p.is_dir():
+                found.append(p)
+        except (OSError, ValueError):  # ValueError: a path with a NUL character.
+            continue
+    out, seen = [], set()
+    for p in found:
+        try:
+            real = p.resolve()
+        except (OSError, RuntimeError):
+            continue
+        if real not in seen:
+            seen.add(real)
+            out.append(p)
+    return out
+
+
+def scan_projects(origins, claude_json):
+    rows, skills, agents, hooks, mcps = [], {}, [], [], []
+    for p in project_dirs(claude_json):
+        c = p / ".claude"
+        label = p.name
+        p_sk = []
+        for host, folder in PROJECT_SKILL_DIRS:
+            found = scan_skills(p / folder, origins, f"project: {label}")
+            for s in found:
+                s["project"] = str(p)  # Two projects can share the name in "origin".
+            if found:
+                skills.setdefault(host, []).extend(found)
+                p_sk += found
+        p_ag = scan_md_dir(c / "agents", f"project: {label}")
+        p_cmd = scan_md_dir(c / "commands", f"project: {label}")
+        p_hk = []
+        for f in ("settings.json", "settings.local.json"):
+            p_hk += flatten_hooks(read_json(c / f), f"project: {label}")
+        p_mcp = mcp_rows(read_json(p / ".mcp.json").get("mcpServers"), f"project: {label}")
+        wt = c / "worktrees"
+        n_wt = len([x for x in children(wt) if is_dir(x)])
+        doc = [n for n in ("CLAUDE.md", "AGENTS.md") if exists(p / n)]
+        agents += p_ag
+        hooks += p_hk
+        mcps += p_mcp
+        rows.append({
+            "name": label, "skills": len(p_sk), "agents": len(p_ag), "commands": len(p_cmd),
+            "hooks": len(p_hk), "mcp": len(p_mcp), "worktrees": n_wt,
+            "docs": ", ".join(doc), "path": str(p),
+        })
     return rows, skills, agents, hooks, mcps
 
 
 def collect():
+    agents_found = installed_agents()
     origins = catalog_origins()
     settings = read_json(CLAUDE / "settings.json")
     local = read_json(CLAUDE / "settings.local.json")
@@ -389,14 +557,15 @@ def collect():
     enabled.update(as_dict(local.get("enabledPlugins")))
 
     plugins, p_skills, p_agents, p_cmds, p_hooks, p_mcp = scan_plugins(enabled)
-    proj_rows, pr_skills, pr_agents, pr_hooks, pr_mcp = scan_projects(origins)
+    claude_json = read_json(HOME / ".claude.json")
+    proj_rows, pr_skills, pr_agents, pr_hooks, pr_mcp = scan_projects(origins, claude_json)
 
     skills = {}
     for label, root, _ in SKILL_HOSTS:
-        skills[label] = scan_skills(root, origins)
+        skills[label] = scan_skills(root, origins, BUILT_IN_ORIGIN.get(label))
     skills["Claude Code"] += p_skills
-    for s in pr_skills:
-        skills.setdefault("Claude Code · projects", []).append(s)
+    for host, items in pr_skills.items():
+        skills.setdefault(host, []).extend(items)
 
     user_agents = scan_md_dir(CLAUDE / "agents", "usuario")
     agents = user_agents + p_agents + pr_agents
@@ -404,7 +573,6 @@ def collect():
     hooks = (flatten_hooks(settings, "settings.json") + flatten_hooks(local, "settings.local.json")
              + p_hooks + pr_hooks)
 
-    claude_json = read_json(HOME / ".claude.json")
     mcps = (mcp_rows(claude_json.get("mcpServers"), "~/.claude.json")
             + mcp_rows(read_json(CLAUDE / "mcp.json").get("mcpServers"), "~/.claude/mcp.json")
             + mcp_rows(read_json(CLAUDE / "claude_desktop_config.json").get("mcpServers"),
@@ -426,13 +594,14 @@ def collect():
         "settings_keys": sorted(settings.keys()),
         "env": sorted(as_dict(settings.get("env")).keys()),
     }
+    config.update(skill_budget(settings))
     return {
         "generated": time.strftime("%Y-%m-%d %H:%M"),
         "config": config, "skills": skills, "agents": agents, "commands":
         scan_md_dir(CLAUDE / "commands", "usuario") + p_cmds, "plugins": plugins,
         "marketplaces": scan_marketplaces(settings), "hooks": hooks, "mcp": mcps,
         "tools": tools, "apps": apps, "projects": proj_rows,
-        "duplicates": find_duplicates(skills),
+        "duplicates": find_duplicates(skills), "clashes": find_clashes(skills, agents_found),
     }
 
 
@@ -448,6 +617,40 @@ def ids(data):
     out |= {f"Tool · {t['name']}" for t in data["tools"] if t["installed"]}
     out |= {f"App · {a['name']}" for a in data["apps"]}
     return out
+
+
+def read_places(projects):
+    """Everywhere the scanner looks: global skill folders, projects and their skill folders, even empty ones."""
+    return ({str(root) for _, root, _ in SKILL_HOSTS} | set(projects)
+            | {str(Path(p) / folder) for p in projects for _, folder in PROJECT_SKILL_DIRS})
+
+
+def places_before(last, projects):
+    """What the previous scan read. A last.json from before this was saved comes from a scanner that read
+    the global folders and, inside PROJECT_ROOTS only, each project and its .claude/skills."""
+    if "sources" in last:
+        return {str(f) for f in as_list(last.get("sources"))}
+    old = {p for p in projects if Path(p).parent in PROJECT_ROOTS}
+    return {str(root) for _, root, _ in SKILL_HOSTS} | old | {str(Path(p) / ".claude/skills") for p in old}
+
+
+def already_there(data, added, before):
+    """The added ids that only come from a place read for the first time: they are not new installs.
+
+    Plugin skills never count: their folder is not one of read_places(), and a new plugin is an install.
+    """
+    projects = {}
+    for p in data["projects"]:
+        projects.setdefault(p["name"], set()).add(p["path"])
+    new = read_places({p["path"] for p in data["projects"]}) - before
+    folders = {}
+    for host, items in data["skills"].items():
+        for s in items:
+            folders.setdefault(f"Skill · {host} · {s['name']}", set()).add(str(Path(s["path"]).parent.parent))
+    # The rest of a project (agents, hooks, MCP servers) goes with the project itself.
+    prefixes = tuple(f"{kind} · project: {name} · " for name, paths in projects.items() if paths <= new
+                     for kind in ("Agent", "Hook", "MCP"))
+    return [i for i in added if (folders[i] <= new if i in folders else i.startswith(prefixes))]
 
 
 def encodable(value):
@@ -472,6 +675,9 @@ def history_entry(entry):
     out = {"when": str(entry.get("when", "")),
            "added": [str(i) for i in as_list(entry.get("added"))],
            "removed": [str(i) for i in as_list(entry.get("removed"))]}
+    found = [str(i) for i in as_list(entry.get("found"))]
+    if found:
+        out["found"] = found
     if entry.get("note"):
         out["note"] = str(entry["note"])
     return out
@@ -484,6 +690,7 @@ def without_hooks(items):
 def track_changes(data):
     last_file, log_file = OUT / "last.json", OUT / "changes.json"
     current = sorted(ids(data))
+    projects = {p["path"] for p in data["projects"]}
     log = [history_entry(e) for e in encodable(read_json(log_file, list)) if isinstance(e, dict)]
     last = read_json(last_file)
     if last.get("format") != ID_FORMAT:
@@ -491,20 +698,28 @@ def track_changes(data):
         for entry in log:
             entry["added"] = without_hooks(entry["added"])
             entry["removed"] = without_hooks(entry["removed"])
-    log = [e for e in log if e["added"] or e["removed"] or e.get("note")]
+    log = [e for e in log if e["added"] or e["removed"] or e.get("found") or e.get("note")]
     if last_file.exists():
         previous = {str(i) for i in encodable(as_list(last.get("ids")))}
         compared = current
         if last.get("format") != ID_FORMAT:
             previous, compared = set(without_hooks(previous)), without_hooks(current)
         added, removed = sorted(set(compared) - previous), sorted(previous - set(compared))
-        if added or removed:
-            log.insert(0, {"when": data["generated"], "added": added, "removed": removed})
+        # What a place read for the first time holds (a project just opened, or a folder only a newer
+        # scanner reads) was there before: it goes apart, so it doesn't look like an install.
+        found = already_there(data, added, places_before(last, projects))
+        added = [i for i in added if i not in set(found)]
+        if added or removed or found:
+            entry = {"when": data["generated"], "added": added, "removed": removed}
+            if found:
+                entry["found"] = found
+            log.insert(0, entry)
             log = log[:30]
     else:
         log.insert(0, {"when": data["generated"], "added": [], "removed": [],
                        "note": "First run: baseline saved."})
-    write_private(last_file, json.dumps({"format": ID_FORMAT, "ids": current}, ensure_ascii=False))
+    write_private(last_file, json.dumps({"format": ID_FORMAT, "ids": current,
+                                         "sources": sorted(read_places(projects))}, ensure_ascii=False))
     write_private(log_file, json.dumps(log, ensure_ascii=False, indent=1))
     return log
 

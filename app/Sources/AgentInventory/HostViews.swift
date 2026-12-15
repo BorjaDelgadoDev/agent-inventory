@@ -2,12 +2,13 @@ import SwiftUI
 
 /// One host: its numbers, heaviest skills and, for Claude Code, MCP servers, hooks and plugins.
 struct HostDetailView: View {
+    @Environment(\.tr) private var tr
     let inventory: Inventory
     let host: Host
     @Binding var route: Route
 
     var body: some View {
-        DetailHeader(title: host.name, subtitle: subtitle, back: { route = .tab(.overview) }) {
+        DetailHeader(title: tr.value(host.name), subtitle: subtitle, back: { route = .tab(.overview) }) {
             HostTile(name: host.name, size: 40)
         }
         ScrollView {
@@ -15,33 +16,57 @@ struct HostDetailView: View {
                 HStack(spacing: 8) {
                     StatTile(value: "\(host.allSkills.count)", label: "Skills")
                     if host.isClaudeCode {
-                        StatTile(value: "\(inventory.agents.count)", label: "Agents")
+                        StatTile(value: "\(inventory.agents.count)", label: tr("Agents", "Agentes"))
                     } else {
-                        StatTile(value: "\(host.builtInCount)", label: "Built-in")
+                        StatTile(value: "\(host.builtInCount)", label: tr("Built-in", "Integradas"))
                     }
-                    StatTile(value: tokenText(host.tokens), label: "Tokens loaded", accent: true)
+                    if host.isClaudeCode, let budget = inventory.skillBudget {
+                        StatTile(value: "\(tokenText(host.tokens)) / \(tokenText(budget))", label: tr("Skill list budget", "Presupuesto de skills"),
+                                 color: Theme.budget(host.tokens, of: budget))
+                            .help(budgetHelp(budget))
+                    } else {
+                        StatTile(value: tokenText(host.tokens), label: tr("Tokens loaded", "Tokens cargados"), accent: true)
+                    }
                 }
                 if !host.allSkills.isEmpty { heaviest }
                 if host.isClaudeCode {
+                    ForEach(ItemKind.allCases, id: \.self) { kind in
+                        let items = inventory.items(kind, tr)
+                        if !items.isEmpty { ItemsPreview(kind: kind, items: items, route: $route) }
+                    }
                     if !inventory.mcp.isEmpty { servers }
                     if !inventory.hooks.isEmpty || !inventory.plugins.isEmpty { hooksAndPlugins }
                 }
             }
         }
         .scrollIndicators(.never)
-        PanelFooter(text: "Tokens: skill descriptions loaded in every session")
+        PanelFooter(text: tr("Tokens: skill descriptions loaded in every session",
+                             "Tokens: descripciones de skills cargadas en cada sesión"))
+    }
+
+    private func budgetHelp(_ budget: Int) -> String {
+        let window = (inventory.config?.contextWindow ?? 0) / 1000
+        return tr("Names and descriptions of these skills load in every session (about 4 characters per token). "
+                  + "The budget is skillListingBudgetFraction of a \(window)k context (\(budget) tokens); past it, "
+                  + "descriptions get cut and a skill may not be used when it should.",
+                  "Los nombres y descripciones de estas skills se cargan en cada sesión (unos 4 caracteres por "
+                  + "token). El presupuesto es skillListingBudgetFraction de un contexto de \(window)k "
+                  + "(\(budget) tokens); si se supera, las descripciones se recortan y una skill puede no usarse "
+                  + "cuando debería.")
     }
 
     private var subtitle: String {
         [host.version.map { "v\($0)" }, host.isClaudeCode ? "~/.claude" : nil]
             .compactMap { $0 }.joined(separator: " · ")
-            .ifEmpty("Skills only")
+            .ifEmpty(tr("Skills only", "Solo skills"))
     }
 
     private var heaviest: some View {
         Card(padding: EdgeInsets(top: 12, leading: 8, bottom: 6, trailing: 8)) {
-            SectionTitle(title: "Heaviest skills") {
-                Button("Show all \(host.allSkills.count)") { route = .skills(host.name) }
+            SectionTitle(title: tr("Heaviest skills", "Skills más pesadas")) {
+                Button(tr("Show all \(host.allSkills.count)", "Ver las \(host.allSkills.count)")) {
+                    route = .skills(host.name)
+                }
                     .buttonStyle(.plain)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(Theme.accent)
@@ -51,7 +76,7 @@ struct HostDetailView: View {
                     HStack(spacing: 10) {
                         Text(skill.name).font(.system(size: 13, weight: .medium)).lineLimit(1)
                         Spacer()
-                        Tag(text: skill.origin)
+                        Tag(text: tr.value(skill.origin))
                         Text("\(skill.tokens)")
                             .font(.system(size: 12, weight: .medium, design: .monospaced))
                             .foregroundStyle(Theme.mono)
@@ -64,7 +89,7 @@ struct HostDetailView: View {
 
     private var servers: some View {
         Card(padding: EdgeInsets(top: 12, leading: 8, bottom: 6, trailing: 8)) {
-            SectionTitle("MCP servers")
+            SectionTitle(tr("MCP servers", "Servidores MCP"))
             ForEach(Array(inventory.mcp.enumerated()), id: \.offset) { _, server in
                 HStack(spacing: 10) {
                     Circle().fill(Theme.accent).frame(width: 8, height: 8)
@@ -91,14 +116,14 @@ struct HostDetailView: View {
 
     private var hooksAndPlugins: some View {
         Card(padding: EdgeInsets(top: 12, leading: 8, bottom: 14, trailing: 8)) {
-            SectionTitle("Hooks and plugins")
+            SectionTitle(tr("Hooks and plugins", "Hooks y plugins"))
             FlowLayout(spacing: 6) {
                 ForEach(hookCounts, id: \.event) { item in
                     Chip(text: item.count > 1 ? "\(item.event) ×\(item.count)" : item.event)
                 }
                 ForEach(Array(inventory.plugins.enumerated()), id: \.offset) { _, plugin in
                     let on = plugin.enabled.lowercased() != "no"
-                    Chip(text: on ? "\(plugin.name) \(plugin.version)" : "\(plugin.name) · off",
+                    Chip(text: on ? "\(plugin.name) \(plugin.version)" : "\(plugin.name) · \(tr("off", "desactivado"))",
                          kind: on ? .accent : .muted)
                 }
             }
@@ -115,7 +140,12 @@ struct HostDetailView: View {
 
 /// Every skill of a host, filterable and sortable. A row shows the skill in Finder.
 struct SkillsView: View {
-    enum Order: String, CaseIterable { case tokens = "Tokens", name = "Name" }
+    @Environment(\.tr) private var tr
+    enum Order: CaseIterable {
+        case tokens, name
+
+        func title(_ tr: Tr) -> String { self == .tokens ? "Tokens" : tr("Name", "Nombre") }
+    }
 
     let host: Host
     @Binding var route: Route
@@ -125,13 +155,13 @@ struct SkillsView: View {
 
     var body: some View {
         DetailHeader(title: "Skills",
-                     subtitle: "\(host.name) · \(host.allSkills.count) skills · \(tokenText(host.tokens)) tokens",
+                     subtitle: "\(tr.value(host.name)) · \(host.allSkills.count) skills · \(tokenText(host.tokens)) tokens",
                      back: { route = .host(host.name) }) { EmptyView() }
         HStack(spacing: 8) {
-            SearchField(text: $query, prompt: "Filter skills", focus: $searching)
+            SearchField(text: $query, prompt: tr("Filter skills", "Filtrar skills"), focus: $searching)
             HStack(spacing: 2) {
                 ForEach(Order.allCases, id: \.self) { item in
-                    Button(item.rawValue) { order = item }
+                    Button(item.title(tr)) { order = item }
                         .buttonStyle(.plain)
                         .font(.system(size: 12, weight: order == item ? .semibold : .medium))
                         .foregroundStyle(order == item ? Theme.strong : Theme.secondary)
@@ -143,14 +173,14 @@ struct SkillsView: View {
             .padding(3)
             .background(Theme.well, in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color(hex: 0x23252F)))
-            .accessibilityLabel("Sort by")
+            .accessibilityLabel(tr("Sort by", "Ordenar por"))
         }
         let rows = visible
         let maxTokens = max(host.allSkills.map(\.tokens).max() ?? 1, 1)
         ScrollView {
             Card(padding: EdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8)) {
                 if rows.isEmpty {
-                    Text("No skills match.").font(.system(size: 13)).foregroundStyle(Theme.secondary).padding(8)
+                    Text(tr("No skills match.", "Ninguna skill coincide.")).font(.system(size: 13)).foregroundStyle(Theme.secondary).padding(8)
                 }
                 ForEach(rows, id: \.key) { skill in
                     RowButton { revealInFinder(skill.path) } label: {
@@ -158,7 +188,7 @@ struct SkillsView: View {
                             HStack(spacing: 10) {
                                 Text(skill.name).font(.system(size: 13, weight: .medium)).lineLimit(1)
                                 Spacer()
-                                Tag(text: skill.origin)
+                                Tag(text: tr.value(skill.origin))
                                 Text("\(skill.tokens)")
                                     .font(.system(size: 12, weight: .medium, design: .monospaced))
                                     .foregroundStyle(Theme.mono)
@@ -174,12 +204,13 @@ struct SkillsView: View {
                             .frame(height: 3)
                         }
                     }
-                    .help("Reveal in Finder")
+                    .help(tr("Reveal in Finder", "Mostrar en Finder"))
                 }
             }
         }
         .scrollIndicators(.never)
-        PanelFooter(text: "Showing \(rows.count) of \(host.allSkills.count)")
+        PanelFooter(text: tr("Showing \(rows.count) of \(host.allSkills.count)",
+                             "Mostrando \(rows.count) de \(host.allSkills.count)"))
     }
 
     private var visible: [Inventory.Skill] {
@@ -196,10 +227,12 @@ struct StatTile: View {
     let value: String
     let label: String
     var accent = false
+    var color: Color? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(value).font(.system(size: 18, weight: .bold)).foregroundStyle(accent ? Theme.accent : Theme.text)
+            Text(value).font(.system(size: 18, weight: .bold))
+                .foregroundStyle(color ?? (accent ? Theme.accent : Theme.text))
             Text(label).font(.system(size: 12)).foregroundStyle(Theme.secondary).lineLimit(1)
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
