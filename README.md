@@ -28,7 +28,7 @@ The script builds the app on your Mac, copies it to `~/Applications` and opens i
 
 ## Usage
 
-Click the icon in the menu bar. It shows the number of Claude Code skills; the panel has **Summary**, **Duplicates** and **Changes**. The app rescans every 30 minutes, or when you press **Refresh**.
+Click the icon in the menu bar. It shows the number of Claude Code skills; the panel has **Overview**, **Duplicates** and **Changes**. Click an agent to see its heaviest skills, MCP servers, hooks and plugins, and the full list of its skills. Skills and duplicated copies open in Finder. The app rescans every 30 minutes, or when you press **Scan**.
 
 ## Privacy
 
@@ -81,7 +81,7 @@ El script compila la app en tu Mac, la copia a `~/Applications` y la abre. Para 
 
 ## Uso
 
-Pulsa el icono de la barra de menú. Muestra el número de skills de Claude Code; el panel tiene **Summary**, **Duplicates** y **Changes**. La app se reescanea cada 30 minutos o al pulsar **Refresh**.
+Pulsa el icono de la barra de menú. Muestra el número de skills de Claude Code; el panel tiene **Overview**, **Duplicates** y **Changes**. Pulsa un agente para ver sus skills más pesadas, sus servidores MCP, hooks y plugins, y la lista completa de sus skills. Las skills y las copias duplicadas se abren en Finder. La app se reescanea cada 30 minutos o al pulsar **Scan**.
 
 ## Privacidad
 

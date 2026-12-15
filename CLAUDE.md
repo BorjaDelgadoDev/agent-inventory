@@ -10,11 +10,16 @@ Dos piezas que solo se comunican por ficheros JSON:
 - `inventory.py`: el escáner. Lee las carpetas de configuración y escribe `inventory.json`, `last.json` (ids del último
   escaneo) y `changes.json` (últimos 30 cambios).
 - `app/`: paquete SwiftPM (SwiftUI `MenuBarExtra`, macOS 13+). Ejecuta `python3 -I inventory.py --out <dir>` al
-  arrancar, cada 30 minutos y al pulsar Refresh, y lee el resultado.
+  arrancar, cada 30 minutos y al pulsar Scan, y lee el resultado.
   - `App.swift`: escena de la barra de menú.
   - `Store.swift`: lanza el escáner, carga el JSON y notifica cambios.
   - `Model.swift`: el subconjunto de `inventory.json` que usa la app.
-  - `ContentView.swift`: pestañas Summary, Duplicates y Changes.
+  - `ContentView.swift`: estructura del panel (cabecera, pestañas Overview, Duplicates y Changes, pie) y estados
+    de escaneo, error y sin datos.
+  - `OverviewView.swift`, `HostViews.swift` (detalle de un agente y lista de skills) y `HistoryViews.swift`
+    (Duplicates y Changes): las pantallas.
+  - `Theme.swift`: colores y componentes comunes. `Host` (en `Model.swift`) agrupa las carpetas de skills por
+    agente.
 - `scripts/build-app.sh`: compila, monta `build/AgentInventory.app`, copia `inventory.py` dentro, genera el
   `Info.plist` (ahí está la versión) y firma ad hoc.
 

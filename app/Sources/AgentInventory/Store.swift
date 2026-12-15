@@ -8,6 +8,9 @@ final class Store: ObservableObject {
     @Published var status = ""
     @Published var isScanning = false
 
+    /// The last scan failed; `status` holds the reason.
+    var failed: Bool { !isScanning && !status.isEmpty }
+
     private let dataDir: URL = FileManager.default
         .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("AgentInventory", isDirectory: true)
@@ -35,7 +38,12 @@ final class Store: ObservableObject {
     func load() {
         let file = dataDir.appendingPathComponent("inventory.json")
         guard let data = try? Data(contentsOf: file) else { return }
-        inventory = try? JSONDecoder().decode(Inventory.self, from: data)
+        // A file the app cannot decode keeps the last good data on screen and says why.
+        if let decoded = try? JSONDecoder().decode(Inventory.self, from: data) {
+            inventory = decoded
+        } else {
+            status = "inventory.json could not be read"
+        }
     }
 
     func refresh(notify: Bool = true) {
@@ -45,7 +53,7 @@ final class Store: ObservableObject {
             return
         }
         isScanning = true
-        status = "Scanning…"
+        status = ""
         let out = dataDir.path
         Task.detached {
             let process = Process()
