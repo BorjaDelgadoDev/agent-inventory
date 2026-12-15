@@ -2,6 +2,9 @@ import AppKit
 import SwiftUI
 
 /// Colours and building blocks shared by every screen of the panel.
+///
+/// `scripts/build-app.sh` also compiles this file with `AppIcon.swift` alone to write the app icon, so it
+/// must not use types from other files.
 enum Theme {
     static let background = Color(hex: 0x121318)
     static let card = Color(hex: 0x1A1C24)

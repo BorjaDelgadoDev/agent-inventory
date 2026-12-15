@@ -20,10 +20,13 @@ Dos piezas que solo se comunican por ficheros JSON:
     (Duplicates y Changes): las pantallas.
   - `ItemViews.swift`: listas de agentes y subagentes, comandos y plugins de Claude Code.
   - `Language.swift`: idioma de la interfaz (`Tr`) y menú de ajustes.
+  - `AppIcon.swift`: el icono (la caja con ojos), dibujado en código. Lo usan la barra de menú, la cabecera del panel y
+    el icono del bundle.
   - `Theme.swift`: colores y componentes comunes. `Host` (en `Model.swift`) agrupa las carpetas de skills por
     agente.
-- `scripts/build-app.sh`: compila, monta `build/AgentInventory.app`, copia `inventory.py` dentro, genera el
-  `Info.plist` (ahí está la versión) y firma ad hoc.
+- `scripts/build-app.sh`: compila, monta `build/AgentInventory.app`, copia `inventory.py` dentro, genera
+  `AppIcon.icns` (compila `scripts/make-icon.swift` junto con `AppIcon.swift` y `Theme.swift`) y el `Info.plist` (ahí
+  está la versión), y firma ad hoc.
 
 La app guarda sus datos en `~/Library/Application Support/AgentInventory/`.
 

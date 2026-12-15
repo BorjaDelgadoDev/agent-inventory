@@ -117,11 +117,9 @@ struct PanelHeader: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: "square.stack.3d.up.fill")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Color(hex: 0x0F1A15))
+            Image(nsImage: AppIcon.tile)
+                .resizable()
                 .frame(width: 36, height: 36)
-                .background(Theme.accent, in: Circle())
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text("Agent Inventory").font(.system(size: 15, weight: .semibold))
@@ -153,7 +151,7 @@ struct PanelHeader: View {
     }
 }
 
-/// "Up to date · scanned 4 min ago", or why it isn't.
+/// "Up to date · 4 min ago", or why it isn't. The header leaves about 130 pt for it, so keep it short.
 struct ScanStatus: View {
     @Environment(\.tr) private var tr
     @ObservedObject var store: Store
@@ -181,17 +179,18 @@ struct ScanStatus: View {
         if store.failed {
             guard let date else { return tr("Last scan failed", "Falló el último escaneo") }
             let time = tr.time(date)
-            return tr("Last scan failed · data from \(time)", "Falló el último escaneo · datos de las \(time)")
+            // ErrorBanner, right below, already says that the scan failed.
+            return tr("Data from \(time)", "Datos de las \(time)")
         }
         guard let date else { return tr("Not scanned yet", "Aún sin escanear") }
         if now.timeIntervalSince(date) < 60 {
-            return tr("Up to date · scanned just now", "Al día · escaneado ahora mismo")
+            return tr("Up to date · just now", "Al día · ahora mismo")
         }
         let formatter = RelativeDateTimeFormatter()
         formatter.locale = tr.locale
         formatter.unitsStyle = .short
         let ago = formatter.localizedString(for: date, relativeTo: now)
-        return tr("Up to date · scanned \(ago)", "Al día · escaneado \(ago)")
+        return tr("Up to date · \(ago)", "Al día · \(ago)")
     }
 }
 
