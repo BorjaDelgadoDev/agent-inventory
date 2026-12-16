@@ -110,7 +110,6 @@ struct Inventory: Decodable {
     let changes: [Change]
     let clashes: [Clash]?
 
-    var claudeSkillCount: Int { skills["Claude Code"]?.count ?? 0 }
     var claudeSkillTokens: Int { skills["Claude Code"]?.reduce(0) { $0 + $1.tokens } ?? 0 }
 }
 

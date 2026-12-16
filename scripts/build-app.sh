@@ -1,8 +1,8 @@
 #!/bin/sh
-# Builds AgentInventory.app (menu bar app) into ./build. Needs Xcode command line tools.
+# Builds "Agent Inventory.app" (menu bar app) into ./build. Needs Xcode command line tools.
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-APP="$ROOT/build/AgentInventory.app"
+APP="$ROOT/build/Agent Inventory.app"
 
 cd "$ROOT/app"
 swift build -c release
@@ -27,7 +27,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleName</key><string>AgentInventory</string>
+  <key>CFBundleName</key><string>Agent Inventory</string>
   <key>CFBundleIdentifier</key><string>dev.agent-inventory.app</string>
   <key>CFBundleExecutable</key><string>AgentInventory</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>

@@ -4,7 +4,8 @@
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DEST_DIR="${INSTALL_DIR:-$HOME/Applications}"
-DEST="$DEST_DIR/AgentInventory.app"
+DEST="$DEST_DIR/Agent Inventory.app"
+OLD_DEST="$DEST_DIR/AgentInventory.app"  # The name before it had a space.
 
 fail() { echo "Error: $1" >&2; exit 1; }
 
@@ -17,12 +18,12 @@ command -v swift >/dev/null 2>&1 || fail "swift not found. Run: xcode-select --i
 "$ROOT/scripts/build-app.sh"
 
 # Close the copy being replaced and one opened from build/, or two icons would stay in the menu bar.
-for app in "$DEST" "$ROOT/build/AgentInventory.app"; do
+for app in "$DEST" "$OLD_DEST" "$ROOT/build/Agent Inventory.app"; do
   pkill -f "$app/Contents/MacOS/AgentInventory" 2>/dev/null && sleep 1 || true
 done
 mkdir -p "$DEST_DIR"
-rm -rf "$DEST"
-cp -R "$ROOT/build/AgentInventory.app" "$DEST"
+rm -rf "$DEST" "$OLD_DEST"
+cp -R "$ROOT/build/Agent Inventory.app" "$DEST"
 echo "Installed in $DEST"
 
 [ "${1:-}" = "--no-open" ] || open "$DEST"
