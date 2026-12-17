@@ -5,21 +5,26 @@ import SwiftUI
 /// logo as a vector, or its initials (see `HostTile`).
 enum AgentIcons {
     /// The desktop app that carries each host's name. Claude Code has no app of its own: it uses the Claude one.
+    /// Cursor is now Grok Build, so its host looks for that app first.
     private static let appNames: [String: [String]] = [
-        "Claude Code": ["Claude"], "Cursor": ["Cursor"], "Grok Build": ["Grok Build"], "OpenCode": ["OpenCode"],
+        "Claude Code": ["Claude"], "Cursor": ["Grok Build", "Cursor"], "Grok Build": ["Grok Build"],
+        "OpenCode": ["OpenCode"],
     ]
 
-    private static var appIcons: [String: NSImage?] = [:]
+    /// Icons read from the Mac, with the time they were read. A missing app is remembered too, but only for a
+    /// while, so an app installed or updated later shows up without restarting.
+    private static var appIcons: [String: (icon: NSImage?, read: Date)] = [:]
+    private static let appIconLife: TimeInterval = 60
 
     /// The icon of the host's desktop app, read from the Mac. Nothing is copied: it is the app's own.
     static func appIcon(for host: String) -> NSImage? {
-        if let known = appIcons[host] { return known }
+        if let known = appIcons[host], Date().timeIntervalSince(known.read) < appIconLife { return known.icon }
         let folders = ["/Applications", NSHomeDirectory() + "/Applications"]
         let found = (appNames[host] ?? []).lazy
             .flatMap { name in folders.map { "\($0)/\(name).app" } }
             .first { FileManager.default.fileExists(atPath: $0) }
         let icon = found.map { NSWorkspace.shared.icon(forFile: $0) }
-        appIcons[host] = .some(icon)
+        appIcons[host] = (icon, Date())
         return icon
     }
 

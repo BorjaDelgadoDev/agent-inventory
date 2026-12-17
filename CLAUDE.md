@@ -123,10 +123,11 @@ the binary with `AGENT_INVENTORY_SCRIPT` pointing to the one in the repo.
 - OpenCode and Grok Build may be installed only as an app, with no command in `PATH`: they are detected through `APPS` and
   their version comes from `Info.plist`.
 - `HostTile` picks, in this order: the icon of the agent's desktop app if it is installed (`AgentIcons.appNames`, read
-  with `NSWorkspace`, nothing copied, so it follows the app's updates), its logo as a vector (`AgentIcons.markData`,
-  from LobeHub Icons, MIT, one for each agent; Antigravity and Gemini CLI keep their own colours: blurred patches
-  in `AgentIcons.antigravity`, a gradient in `GeminiCLITile`) and its initials. The logos belong to their owners. Claude Code uses
-  the Claude app's icon. A new agent needs its logo added to `markData`, from the owner's own kit if LobeHub lacks it.
+  with `NSWorkspace`, nothing copied, so it follows the app's updates; the lookup is cached for a minute), its logo
+  as a vector and its initials. Most vector logos are in `AgentIcons.markData` (LobeHub Icons, MIT). The two that keep
+  their own colours live apart: Antigravity in `AgentIcons.antigravity` (blurred patches of colour) and Gemini CLI
+  in `GeminiCLITile` (a gradient). The logos belong to their owners. Claude Code uses the Claude app's icon. A new
+  agent needs its logo added to `markData`, from the owner's own kit if LobeHub lacks it.
 - `inventory.json` holds local paths, project names and descriptions of skills and agents. Do not commit it or paste it in
   issues or PRs.
 
