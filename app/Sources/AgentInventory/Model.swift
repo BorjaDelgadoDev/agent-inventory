@@ -312,7 +312,7 @@ extension Inventory {
     /// Claude Code's agents that a host loads too. Not the ones of plugins: no docs say others read those.
     func borrowedAgents(of host: Host) -> [Agent] {
         guard (claudeAgentsReaders ?? []).contains(where: { displayName(of: $0) == host.name }) else { return [] }
-        return agents.filter { $0.agent == nil && ($0.source == "usuario" || $0.isFromProject) }
+        return agents.filter { $0.agent == nil && ($0.source == "user" || $0.isFromProject) }
     }
 
     /// The agents defined in one host's own folders.

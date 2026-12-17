@@ -417,7 +417,7 @@ class AgentAgentsTest(unittest.TestCase):
             "json": {"description": "D", "system": "token=s3cret"}, "build": {"model": "x"}, "odd": 3}})
         data = self.scan()
         self.assertEqual({
-            ("mine", None, "usuario"), ("c", "Cursor", "~/.cursor/agents"), ("g", "Gemini CLI", "~/.gemini/agents"),
+            ("mine", None, "user"), ("c", "Cursor", "~/.cursor/agents"), ("g", "Gemini CLI", "~/.gemini/agents"),
             ("team/review", "OpenCode", "~/.config/opencode/agents"),
             ("p", "Cursor", "project: app · .cursor/agents"), ("json", "OpenCode", "project: app · opencode.json"),
             ("odd", "OpenCode", "project: app · opencode.json"),
@@ -466,6 +466,32 @@ class AgentAgentsTest(unittest.TestCase):
         self.write(".cursor/agents/later.md", "")
         latest = self.scan()["changes"][0]
         self.assertEqual((["Agent · ~/.cursor/agents · later"], None), (latest["added"], latest.get("found")))
+
+
+class SpanishIdsTest(unittest.TestCase):
+    """The first versions wrote some words of the ids in Spanish: updating must not report changes."""
+
+    setUp, scan, write = SkillSourcesTest.setUp, SkillSourcesTest.scan, AgentMcpTest.write
+
+    def test_updating_reports_nothing_and_translates_the_history(self):
+        self.write(".claude/agents/mine.md", "---\nname: mine\n---\n")
+        self.write(".claude/commands/ship.md", "---\ndescription: d\n---\n")
+        self.scan()
+        last = self.home / "out" / "last.json"
+        data = json.loads(last.read_text(encoding="utf-8"))
+        self.assertIn("Agent · user · mine", data["ids"])
+        data["ids"] = [i.replace(" · user · ", " · usuario · ") for i in data["ids"]]
+        last.write_text(json.dumps(data), encoding="utf-8")
+        self.write("out/changes.json", [{
+            "when": "2026-12-01 10:00", "added": ["Agente · usuario · mine", "Herramienta · gh"],
+            "removed": ["Skill · Claude Code · proyectos · s", "Agente · proyecto: app · a"],
+            # A folder that happens to have one of those names stays as it is.
+            "found": ["MCP · ~/.claude.json · proyectos · m", "Skill · Claude Code · usuario"]}])
+        self.assertEqual([{
+            "when": "2026-12-01 10:00", "added": ["Agent · user · mine", "Tool · gh"],
+            "removed": ["Skill · Claude Code · projects · s", "Agent · project: app · a"],
+            "found": ["MCP · ~/.claude.json · proyectos · m", "Skill · Claude Code · usuario"]}],
+            self.scan()["changes"])
 
 
 class SkillBudgetTest(unittest.TestCase):
