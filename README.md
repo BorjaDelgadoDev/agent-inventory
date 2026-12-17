@@ -170,7 +170,7 @@ If Agent Inventory showed you something you didn't know you had installed, a ⭐
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). Agent names and logos belong to their owners and are only used to identify each agent.
 
 </details>
 
@@ -335,6 +335,6 @@ Si Agent Inventory te ha enseñado algo que no sabías que tenías instalado, un
 
 ## Licencia
 
-[MIT](LICENSE)
+[MIT](LICENSE). Los nombres y logos de los agentes son de sus dueños y solo sirven para identificar a cada agente.
 
 </details>

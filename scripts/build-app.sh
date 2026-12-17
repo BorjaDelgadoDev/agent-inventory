@@ -18,7 +18,8 @@ ICON="$ROOT/build/icon"
 rm -rf "$ICON"
 mkdir -p "$ICON"
 swiftc -parse-as-library -o "$ICON/make-icon" "$ROOT/scripts/make-icon.swift" \
-  "$ROOT/app/Sources/AgentInventory/AppIcon.swift" "$ROOT/app/Sources/AgentInventory/Theme.swift"
+  "$ROOT/app/Sources/AgentInventory/AppIcon.swift" "$ROOT/app/Sources/AgentInventory/Theme.swift" \
+  "$ROOT/app/Sources/AgentInventory/Logos.swift"
 "$ICON/make-icon" "$ICON/AppIcon.iconset"
 iconutil -c icns -o "$APP/Contents/Resources/AppIcon.icns" "$ICON/AppIcon.iconset"
 [ -s "$APP/Contents/Resources/AppIcon.icns" ] || { echo "Error: AppIcon.icns was not written" >&2; exit 1; }

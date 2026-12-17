@@ -22,10 +22,12 @@ Two pieces that only talk through JSON files:
   - `Language.swift`: interface language (`Tr`) and settings menu.
   - `AppIcon.swift`: the icon (two agents, a terminal and an inventory with a face), drawn in code. The panel header,
     the bundle icon and the menu bar use it; the menu bar shows only the inventory.
-  - `Theme.swift`: shared colours and components. `Host` (in `Model.swift`) groups skill folders by agent.
+  - `Theme.swift`: shared colours and components, including `HostTile`. `Host` (in `Model.swift`) groups skill folders
+    by agent.
+  - `Logos.swift`: what `HostTile` shows for an agent, `AgentIcons` and the SVG path reader.
 - `scripts/build-app.sh`: compiles, assembles `build/Agent Inventory.app`, copies `inventory.py` into it, generates
-  `AppIcon.icns` (compiling `scripts/make-icon.swift` with `AppIcon.swift` and `Theme.swift`) and `Info.plist` (which
-  holds the version), and signs ad hoc.
+  `AppIcon.icns` (compiling `scripts/make-icon.swift` with `AppIcon.swift`, `Theme.swift` and `Logos.swift`) and
+  `Info.plist` (which holds the version), and signs ad hoc.
 
 The app keeps its data in `~/Library/Application Support/AgentInventory/`.
 
@@ -120,6 +122,11 @@ the binary with `AGENT_INVENTORY_SCRIPT` pointing to the one in the repo.
   do not change; `displayName(of:)` in `Model.swift` decides the name shown in Overview from the installed app.
 - OpenCode and Grok Build may be installed only as an app, with no command in `PATH`: they are detected through `APPS` and
   their version comes from `Info.plist`.
+- `HostTile` picks, in this order: the icon of the agent's desktop app if it is installed (`AgentIcons.appNames`, read
+  with `NSWorkspace`, nothing copied, so it follows the app's updates), its logo as a vector (`AgentIcons.markData`,
+  from LobeHub Icons, MIT, one for each agent; Antigravity and Gemini CLI keep their own colours: blurred patches
+  in `AgentIcons.antigravity`, a gradient in `GeminiCLITile`) and its initials. The logos belong to their owners. Claude Code uses
+  the Claude app's icon. A new agent needs its logo added to `markData`, from the owner's own kit if LobeHub lacks it.
 - `inventory.json` holds local paths, project names and descriptions of skills and agents. Do not commit it or paste it in
   issues or PRs.
 
