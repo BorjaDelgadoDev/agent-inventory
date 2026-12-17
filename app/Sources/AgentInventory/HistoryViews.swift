@@ -468,11 +468,11 @@ extension Inventory {
         }
     }
 
-    /// Splits an id from the scanner's `ids()`. The first versions wrote some of its words in Spanish.
+    /// Splits an id from the scanner's `ids()`.
     private static func changeParts(_ id: String) -> (kind: String, source: String, name: String) {
         let parts = id.components(separatedBy: " · ")
         guard parts.count > 1 else { return ("", "", id) }
-        let kind = ["Agente": "Agent", "Herramienta": "Tool"][parts[0]] ?? parts[0]
+        let kind = parts[0]
         if kind == "Hook", parts.count > 4 {
             // "Hook · source · event · matcher · hash": the hash says nothing to a person.
             let start = parts.count - 3
@@ -501,11 +501,10 @@ extension Inventory {
         guard !source.isEmpty else { return "" }
         var parts = source.components(separatedBy: " · ")
         var place = ""
-        for prefix in ["project: ", "proyecto: "] where parts[0].hasPrefix(prefix) {
-            place = tr("in ", "en ") + parts.removeFirst().dropFirst(prefix.count)
-            break
+        if parts[0].hasPrefix("project: ") {
+            place = tr("in ", "en ") + parts.removeFirst().dropFirst("project: ".count)
         }
-        if let last = parts.last, ["projects", "proyectos"].contains(last) {
+        if parts.last == "projects" {
             place = tr("in projects", "en proyectos")
             parts.removeLast()
         }
@@ -537,7 +536,7 @@ extension Inventory {
         case "Agent" where rest.contains("opencode"): owner = "OpenCode"
         default:
             // Commands, hooks and the other agents are Claude Code's.
-            owner = rest.isEmpty || rest == "usuario" ? "Claude Code" : "Claude Code · " + tr.value(rest)
+            owner = rest.isEmpty || rest == "user" ? "Claude Code" : "Claude Code · " + tr.value(rest)
         }
         return [owner, place].filter { !$0.isEmpty }.joined(separator: " · ")
     }

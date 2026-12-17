@@ -399,7 +399,7 @@ def scan_md_dir(root, source):
         tools = fm.get("tools", "")
         items.append({
             "name": fm.get("name") or f.stem, "source": source,
-            "model": fm.get("model", "hereda"), "tools": tools,
+            "model": fm.get("model", "inherit"), "tools": tools,
             "desc": fm.get("description", ""), "modified": day(f),
         })
     return items
@@ -424,7 +424,7 @@ def agent_agents(project=None):
                     if name not in OPENCODE_BUILT_IN:
                         cfg = as_dict(cfg)
                         found.append({"name": name, "source": f"{prefix}{file.relative_to(base)}",
-                                      "model": str(cfg.get("model") or "hereda"), "tools": "",
+                                      "model": str(cfg.get("model") or "inherit"), "tools": "",
                                       "desc": str(cfg.get("description") or ""), "modified": day(file)})
         if agent == "Antigravity CLI":  # Also <name>/agent.md, one level deep.
             for folder in children(root):
@@ -724,7 +724,7 @@ def collect():
     for host, items in pr_skills.items():
         skills.setdefault(host, []).extend(items)
 
-    user_agents = scan_md_dir(CLAUDE / "agents", "usuario")
+    user_agents = scan_md_dir(CLAUDE / "agents", "user")
     agents = user_agents + agent_agents() + p_agents + pr_agents
 
     hooks = (flatten_hooks(settings, "settings.json") + flatten_hooks(local, "settings.local.json")
@@ -757,7 +757,7 @@ def collect():
     return {
         "generated": time.strftime("%Y-%m-%d %H:%M"),
         "config": config, "skills": skills, "agents": agents, "commands":
-        scan_md_dir(CLAUDE / "commands", "usuario") + p_cmds, "plugins": plugins,
+        scan_md_dir(CLAUDE / "commands", "user") + p_cmds, "plugins": plugins,
         "marketplaces": scan_marketplaces(settings), "hooks": hooks, "mcp": mcps,
         "tools": tools, "apps": apps, "projects": proj_rows,
         "duplicates": find_duplicates(skills), "clashes": find_clashes(skills, agents_found),
@@ -849,9 +849,9 @@ def write_private(path, text):
 def history_entry(entry):
     """The app needs these three fields with these types in every entry."""
     out = {"when": str(entry.get("when", "")),
-           "added": [str(i) for i in as_list(entry.get("added"))],
-           "removed": [str(i) for i in as_list(entry.get("removed"))]}
-    found = [str(i) for i in as_list(entry.get("found"))]
+           "added": [english_id(str(i)) for i in as_list(entry.get("added"))],
+           "removed": [english_id(str(i)) for i in as_list(entry.get("removed"))]}
+    found = [english_id(str(i)) for i in as_list(entry.get("found"))]
     if found:
         out["found"] = found
     if entry.get("note"):
@@ -861,6 +861,21 @@ def history_entry(entry):
 
 def without_hooks(items):
     return [i for i in items if not str(i).startswith("Hook · ")]
+
+
+def english_id(item):
+    """The first versions wrote some words of the ids in Spanish. Without this, the scan after updating would
+    report those agents and commands as removed and added."""
+    parts = item.split(" · ")
+    parts[0] = {"Agente": "Agent", "Herramienta": "Tool"}.get(parts[0], parts[0])
+    if len(parts) > 2:
+        if parts[0] in ("Agent", "Command") and parts[1] == "usuario":
+            parts[1] = "user"
+        if parts[0] == "Skill" and parts[-2] == "proyectos":
+            parts[-2] = "projects"
+        if parts[1].startswith("proyecto: "):
+            parts[1] = "project: " + parts[1][len("proyecto: "):]
+    return " · ".join(parts)
 
 
 def track_changes(data):
@@ -876,7 +891,7 @@ def track_changes(data):
             entry["removed"] = without_hooks(entry["removed"])
     log = [e for e in log if e["added"] or e["removed"] or e.get("found") or e.get("note")]
     if last_file.exists():
-        previous = {str(i) for i in encodable(as_list(last.get("ids")))}
+        previous = {english_id(str(i)) for i in encodable(as_list(last.get("ids")))}
         compared = current
         if last.get("format") != ID_FORMAT:
             previous, compared = set(without_hooks(previous)), without_hooks(current)

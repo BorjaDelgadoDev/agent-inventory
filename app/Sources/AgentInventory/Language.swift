@@ -36,12 +36,11 @@ struct Tr {
         date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale))
     }
 
-    /// The scanner writes a few fixed values, some in Spanish ("usuario" and "hereda" are part of the ids
-    /// compared between scans, so they stay as they are in the JSON). This translates them for display.
+    /// The scanner writes a few fixed values in English. This translates them for display.
     func value(_ raw: String) -> String {
         switch raw {
-        case "usuario": return self("user", "usuario")
-        case "hereda", "inherit": return self("inherit", "hereda")
+        case "user": return self("user", "usuario")
+        case "inherit": return self("inherit", "hereda")
         case "Own or other": return self("Own or other", "Propia u otra")
         case "yes": return self("yes", "sí")
         case "no": return "no"
