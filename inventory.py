@@ -8,6 +8,7 @@ Read-only. Runs nothing it scans except `<tool> --version`.
 import hashlib
 import json
 import os
+import plistlib
 import re
 import shutil
 import stat
@@ -49,6 +50,10 @@ PROJECT_SKILL_DIRS = [
     ("Junie · projects", ".junie/skills"),
 ]
 
+# Agents whose docs say they also load the ones in ~/.claude/agents and a project's .claude/agents
+# (December 2026). Their docs say nothing about CLAUDE.md, commands, plugins or MCP servers.
+CLAUDE_AGENTS_READERS = ["Cursor"]
+
 # The skill folders each agent reads, highest priority first, from each agent's docs (December 2026).
 # Several read other agents' folders too. "rule" is what happens when two of them hold a skill with the
 # same name: "first" uses the first one in this order and ignores the rest, "both" loads every copy,
@@ -74,11 +79,49 @@ AGENT_SKILLS = [
      "reads": ["Junie · projects", "Shared folder .agents · projects", "Junie", "Shared folder ~/.agents"]},
 ]
 
+# MCP servers of the agents other than Claude Code: global files, then files inside a project.
+# From each agent's docs (December 2026). Cursor's docs are now Grok Build's, with the same files.
+AGENT_MCP = [
+    ("Cursor", [HOME / ".cursor" / "mcp.json"], [".cursor/mcp.json"]),
+    ("Gemini CLI", [HOME / ".gemini" / "settings.json"], [".gemini/settings.json"]),
+    ("OpenCode", [HOME / ".config" / "opencode" / n for n in ("opencode.json", "opencode.jsonc")],
+     ["opencode.json", "opencode.jsonc", ".opencode/opencode.json", ".opencode/opencode.jsonc"]),
+]
+
+# Agent definitions of the agents other than Claude Code: .md files in their own folders, from each agent's
+# docs (December 2026). OpenCode also reads subfolders and the "agents" key of its configuration files.
+AGENT_AGENTS = [
+    ("Cursor", HOME / ".cursor" / "agents", ".cursor/agents"),
+    ("Gemini CLI", HOME / ".gemini" / "agents", ".gemini/agents"),
+    ("OpenCode", HOME / ".config" / "opencode" / "agents", ".opencode/agents"),
+]
+# Entries with these names in OpenCode's configuration only adjust the agents it comes with.
+OPENCODE_BUILT_IN = {"build", "plan", "general", "explore", "compaction", "title", "summary"}
+
+# Antigravity CLI, which replaced Gemini CLI for personal Google accounts in June 2026 (docs of December 2026).
+# It shares ~/.gemini with it and `.agents` with others, so it is only added where it has been run: if not, the
+# agents in a project's .agents folder would be listed as its own. The second skill folder is shared with the
+# desktop app and comes after the project's.
+ANTIGRAVITY_HOME = HOME / ".gemini" / "antigravity-cli"
+if os.path.isdir(ANTIGRAVITY_HOME):
+    SKILL_HOSTS += [
+        ("Antigravity CLI", ANTIGRAVITY_HOME / "skills", ["agy"]),
+        ("Antigravity CLI (shared)", HOME / ".gemini" / "config" / "skills", ["agy"]),
+        ("Antigravity CLI (built-in)", ANTIGRAVITY_HOME / "builtin" / "skills", ["agy"]),
+    ]
+    AGENT_SKILLS.append(
+        {"agent": "Antigravity CLI", "home": ANTIGRAVITY_HOME, "rule": "first",
+         "reads": ["Antigravity CLI", "Gemini CLI", "Shared folder .agents · projects", "Antigravity CLI (shared)",
+                   "Shared folder ~/.agents", "Antigravity CLI (built-in)"]})
+    AGENT_MCP.append(
+        ("Antigravity CLI", [HOME / ".gemini" / "config" / "mcp_config.json"], [".agents/mcp_config.json"]))
+    AGENT_AGENTS.append(("Antigravity CLI", HOME / ".gemini" / "config" / "agents", ".agents/agents"))
+
 # Origin for skills that ship with an agent, so they are not shown as the user's own.
-BUILT_IN_ORIGIN = {"Cursor (built-in)": "Cursor"}
+BUILT_IN_ORIGIN = {"Cursor (built-in)": "Cursor", "Antigravity CLI (built-in)": "Antigravity CLI"}
 
 TOOLS = [
-    "claude", "gemini", "opencode", "codex", "cursor", "mobiai", "android",
+    "claude", "gemini", "agy", "opencode", "codex", "cursor", "mobiai", "android",
     "gh", "git", "tmux", "brew", "node", "npm", "python3", "go", "cargo",
     "java", "gradle", "adb", "emulator", "xcodebuild", "docker",
 ]
@@ -91,7 +134,7 @@ INSTALL_DIRS = [
 ]
 SYSTEM_DIRS = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]
 APPS = [
-    "Claude.app", "Cursor.app", "Android Studio.app", "Windsurf.app", "Zed.app",
+    "Claude.app", "Cursor.app", "Grok Build.app", "OpenCode.app", "Android Studio.app", "Windsurf.app", "Zed.app",
     "Warp.app", "Ghostty.app", "iTerm.app", "Visual Studio Code.app",
     "IntelliJ IDEA.app", "IntelliJ IDEA CE.app", "Xcode.app", "Docker.app",
 ]
@@ -124,6 +167,13 @@ def is_dir(path):
         return False
 
 
+def is_file(path):
+    try:
+        return path.is_file()
+    except OSError:
+        return False
+
+
 def children(path):
     try:
         return sorted(path.iterdir())
@@ -146,6 +196,25 @@ def read_json(path, kind=dict):
     except (OSError, ValueError, RecursionError):
         return kind()
     return value if isinstance(value, kind) else kind()
+
+
+def read_jsonc(path):
+    """Like read_json, for files that allow comments and trailing commas."""
+    try:
+        text = read_file(path).decode("utf-8")
+    except (OSError, ValueError):
+        return {}
+    # Strings are matched first so that a URL inside one is not taken for a comment.
+    string = r'"(?:\\.|[^"\\])*"'
+    clean = re.sub(string + r"|//[^\n]*|/\*[\s\S]*?(?:\*/|\Z)",
+                   lambda m: m.group(0) if m.group(0)[0] == '"' else " ", text)
+    clean = re.sub(string + r"|,(?=\s*[}\]])", lambda m: "" if m.group(0) == "," else m.group(0), clean)
+    for candidate in (text, clean):
+        try:
+            return as_dict(json.loads(candidate))
+        except (ValueError, RecursionError):
+            continue
+    return {}
 
 
 def frontmatter(path):
@@ -308,6 +377,9 @@ def scan_skills(root, origins, source=None):
             continue
         fm = frontmatter(sk)
         name = fm.get("name") or d.name
+        # Antigravity ships three variants of one skill under the same name.
+        if source and any(s["name"] == name for s in items):
+            continue
         desc = fm.get("description", "")
         origin = source or ("Symlink" if d.is_symlink() else origins.get(d.name, "Own or other"))
         items.append({
@@ -331,6 +403,51 @@ def scan_md_dir(root, source):
             "desc": fm.get("description", ""), "modified": day(f),
         })
     return items
+
+
+def agent_agents(project=None):
+    """Agents defined for the agents in AGENT_AGENTS: the global ones, or those of one project."""
+    rows = []
+    for agent, global_dir, project_dir in AGENT_AGENTS:
+        root = project / project_dir if project else global_dir
+        prefix = f"project: {project.name} · " if project else "~/"
+        base = project or HOME
+        found = scan_md_dir(root, f"{prefix}{root.relative_to(base)}")
+        if agent == "OpenCode":
+            for folder in sorted(nested_dirs(root)):
+                for row in scan_md_dir(folder, f"{prefix}{root.relative_to(base)}"):
+                    row["name"] = f"{folder.relative_to(root)}/{row['name']}"
+                    found.append(row)
+            global_files, project_files = next((g, p) for a, g, p in AGENT_MCP if a == agent)
+            for file in ([project / f for f in project_files] if project else global_files):
+                for name, cfg in as_dict(read_jsonc(file).get("agents")).items():
+                    if name not in OPENCODE_BUILT_IN:
+                        cfg = as_dict(cfg)
+                        found.append({"name": name, "source": f"{prefix}{file.relative_to(base)}",
+                                      "model": str(cfg.get("model") or "hereda"), "tools": "",
+                                      "desc": str(cfg.get("description") or ""), "modified": day(file)})
+        if agent == "Antigravity CLI":  # Also <name>/agent.md, one level deep.
+            for folder in children(root):
+                if is_file(folder / "agent.md"):
+                    for row in scan_md_dir(folder, f"{prefix}{root.relative_to(base)}"):
+                        if row["name"] == "agent":
+                            row["name"] = folder.name
+                        found.append(row)
+        for row in found:
+            row["agent"] = agent
+        rows += found
+    return rows
+
+
+def nested_dirs(root, depth=4):
+    """Folders inside another, without following links, so a loop cannot trap the scan."""
+    out = []
+    for d in children(root):
+        if is_dir(d) and not d.is_symlink():
+            out.append(d)
+            if depth > 1:
+                out += nested_dirs(d, depth - 1)
+    return out
 
 
 def text_hash(text):
@@ -380,19 +497,49 @@ def program_name(command):
     return Path(command).name
 
 
-def mcp_rows(servers, source):
+def mcp_rows(servers, source, agent="Claude Code", file="", project=""):
     rows = []
     for name, cfg in as_dict(servers).items():
         cfg = as_dict(cfg)
-        kind = cfg.get("type") or ("stdio" if "command" in cfg else "http" if "url" in cfg else "?")
+        # httpUrl: Gemini CLI. serverUrl: Antigravity CLI.
+        url = cfg.get("httpUrl") or cfg.get("serverUrl") or cfg.get("url")
+        kind = cfg.get("type") or ("stdio" if "command" in cfg else "http" if url else "?")
+        kind = {"local": "stdio", "remote": "http"}.get(str(kind), kind)  # OpenCode's names.
         if "command" in cfg:
-            target = program_name(cfg["command"])
-        elif "url" in cfg:
-            target = url_host(cfg["url"])
+            command = cfg["command"]
+            if isinstance(command, list):  # OpenCode: the program and its arguments. Only the program is kept.
+                command = command[0] if command else ""
+            target = program_name(command)
+        elif url:
+            target = url_host(url)
         else:
             target = ""
         rows.append({"name": name, "type": str(kind), "target": target,
-                     "env_vars": len(as_dict(cfg.get("env"))), "source": source})
+                     "env_vars": len(as_dict(cfg.get("env"))) + len(as_dict(cfg.get("environment"))),
+                     "source": source, "agent": agent, "file": str(file), "project": project,
+                     "enabled": cfg.get("disabled") is not True and cfg.get("enabled") is not False})
+    return rows
+
+
+def agent_mcp(project=None):
+    """MCP servers of the agents in AGENT_MCP: the global ones, or those of one project."""
+    rows = []
+    for agent, global_files, project_files in AGENT_MCP:
+        for file in ([project / f for f in project_files] if project else global_files):
+            data = read_jsonc(file)
+            if agent == "OpenCode":
+                servers = as_dict(data.get("mcp"))
+                # Version 2 puts the servers under "servers" and still loads the ones right under "mcp".
+                if isinstance(servers.get("servers"), dict) and "command" not in servers["servers"]:
+                    servers = {**servers, **servers["servers"]}
+                servers = {k: v for k, v in servers.items() if isinstance(v, dict) and ("command" in v or "url" in v)}
+            else:
+                servers = data.get("mcpServers")
+            if project:
+                source = f"project: {project.name} · {file.relative_to(project)}"
+            else:
+                source = f"~/{file.relative_to(HOME)}"
+            rows += mcp_rows(servers, source, agent, file, project.name if project else "")
     return rows
 
 
@@ -461,6 +608,15 @@ def tool_version(binary, path):
         return ""
 
 
+def app_version(app):
+    """Version of an app bundle: some agents are installed only as an app, with no CLI in PATH."""
+    try:
+        info = plistlib.loads(read_file(app / "Contents" / "Info.plist"))
+    except Exception:  # plistlib lets through whatever its parsers raise on a broken file.
+        return ""
+    return str(as_dict(info).get("CFBundleShortVersionString") or "")[:80]
+
+
 def scan_tools():
     rows = []
     dirs = search_path()
@@ -472,7 +628,7 @@ def scan_tools():
     for a in APPS:
         for base in (Path("/Applications"), HOME / "Applications"):
             if exists(base / a):
-                apps.append({"name": a[:-4], "path": str(base / a)})
+                apps.append({"name": a[:-4], "path": str(base / a), "version": app_version(base / a)})
                 break
     return rows, apps
 
@@ -528,12 +684,13 @@ def scan_projects(origins, claude_json):
             if found:
                 skills.setdefault(host, []).extend(found)
                 p_sk += found
-        p_ag = scan_md_dir(c / "agents", f"project: {label}")
+        p_ag = scan_md_dir(c / "agents", f"project: {label}") + agent_agents(p)
         p_cmd = scan_md_dir(c / "commands", f"project: {label}")
         p_hk = []
         for f in ("settings.json", "settings.local.json"):
             p_hk += flatten_hooks(read_json(c / f), f"project: {label}")
-        p_mcp = mcp_rows(read_json(p / ".mcp.json").get("mcpServers"), f"project: {label}")
+        p_mcp = mcp_rows(read_json(p / ".mcp.json").get("mcpServers"), f"project: {label}",
+                         file=p / ".mcp.json", project=label) + agent_mcp(p)
         wt = c / "worktrees"
         n_wt = len([x for x in children(wt) if is_dir(x)])
         doc = [n for n in ("CLAUDE.md", "AGENTS.md") if exists(p / n)]
@@ -568,20 +725,22 @@ def collect():
         skills.setdefault(host, []).extend(items)
 
     user_agents = scan_md_dir(CLAUDE / "agents", "usuario")
-    agents = user_agents + p_agents + pr_agents
+    agents = user_agents + agent_agents() + p_agents + pr_agents
 
     hooks = (flatten_hooks(settings, "settings.json") + flatten_hooks(local, "settings.local.json")
              + p_hooks + pr_hooks)
 
-    mcps = (mcp_rows(claude_json.get("mcpServers"), "~/.claude.json")
-            + mcp_rows(read_json(CLAUDE / "mcp.json").get("mcpServers"), "~/.claude/mcp.json")
+    desktop = HOME / "Library/Application Support/Claude/claude_desktop_config.json"
+    mcps = (mcp_rows(claude_json.get("mcpServers"), "~/.claude.json", file=HOME / ".claude.json")
+            + mcp_rows(read_json(CLAUDE / "mcp.json").get("mcpServers"), "~/.claude/mcp.json",
+                       file=CLAUDE / "mcp.json")
             + mcp_rows(read_json(CLAUDE / "claude_desktop_config.json").get("mcpServers"),
-                       "~/.claude/claude_desktop_config.json")
-            + mcp_rows(read_json(HOME / "Library/Application Support/Claude/claude_desktop_config.json")
-                       .get("mcpServers"), "desktop app")
-            + p_mcp + pr_mcp)
+                       "~/.claude/claude_desktop_config.json", file=CLAUDE / "claude_desktop_config.json")
+            + mcp_rows(read_json(desktop).get("mcpServers"), "desktop app", "Claude app", desktop)
+            + agent_mcp() + p_mcp + pr_mcp)
     for path, proj in as_dict(claude_json.get("projects")).items():
-        mcps += mcp_rows(as_dict(proj).get("mcpServers"), f"~/.claude.json · {Path(path).name}")
+        mcps += mcp_rows(as_dict(proj).get("mcpServers"), f"~/.claude.json · {Path(path).name}",
+                         file=HOME / ".claude.json", project=Path(path).name)
 
     tools, apps = scan_tools()
     perms = as_dict(settings.get("permissions"))
@@ -602,6 +761,7 @@ def collect():
         "marketplaces": scan_marketplaces(settings), "hooks": hooks, "mcp": mcps,
         "tools": tools, "apps": apps, "projects": proj_rows,
         "duplicates": find_duplicates(skills), "clashes": find_clashes(skills, agents_found),
+        "reads": {a["agent"]: a["reads"] for a in AGENT_SKILLS}, "claude_agents_readers": CLAUDE_AGENTS_READERS,
     }
 
 
@@ -620,9 +780,14 @@ def ids(data):
 
 
 def read_places(projects):
-    """Everywhere the scanner looks: global skill folders, projects and their skill folders, even empty ones."""
+    """Everywhere the scanner looks: global skill folders, projects, their skill folders, the MCP files of
+    AGENT_MCP and the folders of AGENT_AGENTS, even empty or missing ones."""
     return ({str(root) for _, root, _ in SKILL_HOSTS} | set(projects)
-            | {str(Path(p) / folder) for p in projects for _, folder in PROJECT_SKILL_DIRS})
+            | {str(Path(p) / folder) for p in projects for _, folder in PROJECT_SKILL_DIRS}
+            | {str(f) for _, files, _ in AGENT_MCP for f in files}
+            | {str(Path(p) / f) for p in projects for _, _, files in AGENT_MCP for f in files}
+            | {str(folder) for _, folder, _ in AGENT_AGENTS}
+            | {str(Path(p) / folder) for p in projects for _, _, folder in AGENT_AGENTS})
 
 
 def places_before(last, projects):
@@ -647,6 +812,17 @@ def already_there(data, added, before):
     for host, items in data["skills"].items():
         for s in items:
             folders.setdefault(f"Skill · {host} · {s['name']}", set()).add(str(Path(s["path"]).parent.parent))
+    for m in data["mcp"]:
+        if m["agent"] in {agent for agent, _, _ in AGENT_MCP}:
+            folders.setdefault(f"MCP · {m['source']} · {m['name']}", set()).add(m["file"])
+    # Agents carry no path: their source is the folder, from the home or from a project with that name.
+    for a in data["agents"]:
+        if a.get("agent"):
+            place = a["source"].split(" · ")[-1]
+            roots = (projects.get(a["source"][len("project: "):].rsplit(" · ", 1)[0], set())
+                     if a["source"].startswith("project: ") else {str(HOME)})
+            folders.setdefault(f"Agent · {a['source']} · {a['name']}", set()).update(
+                str(Path(root) / place.replace("~/", "")) for root in roots)
     # The rest of a project (agents, hooks, MCP servers) goes with the project itself.
     prefixes = tuple(f"{kind} · project: {name} · " for name, paths in projects.items() if paths <= new
                      for kind in ("Agent", "Hook", "MCP"))

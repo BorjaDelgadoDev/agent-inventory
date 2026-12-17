@@ -27,7 +27,8 @@ enum Route: Equatable {
     case tab(Tab)
     case host(String)
     case skills(String)
-    case items(ItemKind)
+    /// A list opened from a host's detail, or from the overview when there is no host.
+    case items(ItemKind, host: String? = nil)
 }
 
 struct ContentView: View {
@@ -79,8 +80,8 @@ struct ContentView: View {
             } else {
                 MissingView(route: $route)
             }
-        case .items(let kind):
-            ItemsView(inventory: inventory, kind: kind, route: $route)
+        case .items(let kind, let host):
+            ItemsView(inventory: inventory, kind: kind, host: host, route: $route)
         case .skills(let name):
             if let host = inventory.hosts.first(where: { $0.name == name }) {
                 SkillsView(host: host, route: $route)
@@ -100,7 +101,7 @@ struct ContentView: View {
         switch tab {
         case .overview: return tr("Scans every 30 minutes", "Escanea cada 30 minutos")
         case .duplicates:
-            let clashes = inventory.clashes ?? []
+            let clashes = inventory.shownClashes ?? []
             return clashes.isEmpty
                 ? tr("No agent finds a skill twice", "Ningún agente encuentra una skill dos veces")
                 : tr("Duplicated ", "Duplicadas ") + Inventory.clashPlaces(clashes, tr)
@@ -160,7 +161,7 @@ struct ScanStatus: View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
             HStack(spacing: 6) {
                 if !store.isScanning {
-                    Circle().fill(dotColor).frame(width: 6, height: 6)
+                    Circle().fill(dotColor(now: context.date)).frame(width: 6, height: 6)
                 }
                 Text(text(now: context.date)).lineLimit(1)
             }
@@ -169,8 +170,8 @@ struct ScanStatus: View {
         }
     }
 
-    private var dotColor: Color {
-        store.failed ? Theme.warning : store.inventory == nil ? Theme.label : Theme.accent
+    private func dotColor(now: Date) -> Color {
+        store.failed ? Theme.warning : store.inventory == nil || store.isStale(now: now) ? Theme.label : Theme.accent
     }
 
     private func text(now: Date) -> String {
@@ -178,8 +179,12 @@ struct ScanStatus: View {
         let date = store.inventory?.generatedDate
         if store.failed {
             guard let date else { return tr("Last scan failed", "Falló el último escaneo") }
-            let time = tr.time(date)
             // ErrorBanner, right below, already says that the scan failed.
+            guard Calendar.current.isDate(date, inSameDayAs: now) else {
+                let day = date.formatted(.dateTime.day().month(.abbreviated).locale(tr.locale))
+                return tr("Data from \(day)", "Datos del \(day)")
+            }
+            let time = tr.time(date)
             return tr("Data from \(time)", "Datos de las \(time)")
         }
         guard let date else { return tr("Not scanned yet", "Aún sin escanear") }
@@ -190,7 +195,8 @@ struct ScanStatus: View {
         formatter.locale = tr.locale
         formatter.unitsStyle = .short
         let ago = formatter.localizedString(for: date, relativeTo: now)
-        return tr("Up to date · \(ago)", "Al día · \(ago)")
+        return store.isStale(now: now) ? tr("Scanned \(ago)", "Escaneado \(ago)")
+            : tr("Up to date · \(ago)", "Al día · \(ago)")
     }
 }
 
@@ -301,7 +307,7 @@ struct ErrorBanner: View {
                     .background(Theme.warning, in: RoundedRectangle(cornerRadius: 7))
                 Button(tr("Copy details", "Copiar detalles")) {
                     NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(store.failure?.detail(tr) ?? "", forType: .string)
+                    NSPasteboard.general.setString(store.failure?.fullDetail(tr) ?? "", forType: .string)
                 }
                 .buttonStyle(GhostButtonStyle())
                 .font(.system(size: 12, weight: .medium))

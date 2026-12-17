@@ -1,17 +1,12 @@
 import SwiftUI
 
-/// Skills an agent finds twice, per agent and place; then the same skill kept for several agents.
+/// Skills an agent finds twice, by place; then the same skill kept for several agents.
 struct DuplicatesView: View {
     @Environment(\.tr) private var tr
     let inventory: Inventory
 
-    private struct Place: Hashable {
-        let agent: String
-        let project: String
-    }
-
     var body: some View {
-        let clashes = inventory.clashes ?? []
+        let clashes = inventory.shownClashes ?? []
         let names = Set(clashes.map(\.name))
         // The same skill for agents that never see each other's copy: normal, worth a look only if they differ.
         let shared = inventory.duplicates.filter { !names.contains($0.name) }
@@ -21,13 +16,12 @@ struct DuplicatesView: View {
                        message: tr("No agent finds the same skill twice, and every name is unique.",
                                    "Ningún agente encuentra la misma skill dos veces y cada nombre es único."))
         } else {
-            let groups = Dictionary(grouping: clashes) { Place(agent: $0.agent, project: $0.project) }
-            let order = groups.keys.sorted { ($0.agent, $0.project) < ($1.agent, $1.project) }
+            let groups = Dictionary(grouping: clashes, by: \.project)
             ScrollView {
                 VStack(spacing: 10) {
-                    if !clashes.isEmpty { ClashSummary(clashes: clashes) }
-                    ForEach(order, id: \.self) { place in
-                        ClashCard(agent: place.agent, project: place.project, clashes: groups[place] ?? [])
+                    ForEach(groups.keys.sorted(), id: \.self) { project in
+                        ClashPlaceView(inventory: inventory, project: project, clashes: groups[project] ?? [],
+                                       expanded: groups.count == 1)
                     }
                     if !shared.isEmpty {
                         SectionTitle(tr("In several agents", "En varios agentes"))
@@ -39,78 +33,12 @@ struct DuplicatesView: View {
                             .font(.system(size: 12)).foregroundStyle(Theme.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 8)
-                        ForEach(shared, id: \.name) { DuplicateCard(group: $0) }
+                        ForEach(shared, id: \.name) { DuplicateCard(inventory: inventory, group: $0) }
                     }
                 }
             }
             .scrollIndicators(.never)
         }
-    }
-}
-
-/// Where the duplicated skills are and what the agents do about them.
-struct ClashSummary: View {
-    @Environment(\.tr) private var tr
-    let clashes: [Inventory.Clash]
-
-    var body: some View {
-        let skills = Set(clashes.map(\.name)).count
-        let projects = Set(clashes.map(\.project)).filter { !$0.isEmpty }
-        let agents = Set(clashes.map(\.agent)).count
-        Card(padding: EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16)) {
-            Text(tr("\(skills) duplicated skill\(skills == 1 ? "" : "s") \(Inventory.clashPlaces(clashes, tr))",
-                    "\(skills) skill\(skills == 1 ? "" : "s") duplicada\(skills == 1 ? "" : "s") "
-                    + Inventory.clashPlaces(clashes, tr)))
-                .font(.system(size: 14, weight: .semibold))
-            Text(explanation(projects: projects.count, agents: agents))
-                .font(.system(size: 12)).foregroundStyle(Theme.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 4)
-            ForEach(outcomes, id: \.text) { line in
-                Text(line.text).font(.system(size: 12)).foregroundStyle(line.color).padding(.top, 4)
-            }
-        }
-    }
-
-    private func explanation(projects: Int, agents: Int) -> String {
-        let global = clashes.contains { $0.project.isEmpty }
-        var lines: [String] = []
-        if projects > 0 {
-            let they = agents == 1 ? tr("1 agent finds", "1 agente las encuentra")
-                : tr("\(agents) agents find", "\(agents) agentes las encuentran")
-            lines.append(tr("They are in your global skills and also in the project's: open it and \(they) them twice.",
-                            "Están en tus skills generales y también en las del proyecto: al abrirlo, \(they) dos veces."))
-        }
-        if global {
-            lines.append(tr("Some agents also read them from two of your global folders.",
-                            "Algunos agentes también las leen de dos de tus carpetas generales."))
-        }
-        return lines.joined(separator: " ")
-    }
-
-    /// One line per outcome, naming the agents: "Claude Code and OpenCode use one copy".
-    private var outcomes: [(text: String, color: Color)] {
-        func names(_ outcome: String) -> String {
-            let list = Set(clashes.filter { $0.outcome == outcome }.map(\.agent)).sorted()
-            guard let last = list.last else { return "" }
-            return list.count == 1 ? last : list.dropLast().joined(separator: ", ") + tr(" and ", " y ") + last
-        }
-        var lines: [(String, Color)] = []
-        let ignored = names("ignored"), twice = names("loaded_twice"), unclear = names("unclear")
-        if !ignored.isEmpty {
-            lines.append((tr("\(ignored): use one copy, no extra tokens", "\(ignored): usan una copia, sin tokens de más"),
-                          Theme.secondary))
-        }
-        if !twice.isEmpty {
-            let extra = clashes.filter { $0.outcome == "loaded_twice" }.reduce(0) { $0 + $1.extraTokens }
-            lines.append((tr("\(twice): load both, ~\(extra) extra tokens",
-                             "\(twice): cargan las dos, ~\(extra) tokens de más"), Theme.warning))
-        }
-        if !unclear.isEmpty {
-            lines.append((tr("\(unclear): their docs don't say which copy they use",
-                             "\(unclear): su documentación no dice qué copia usan"), Theme.warning))
-        }
-        return lines.map { (text: $0.0, color: $0.1) }
     }
 }
 
@@ -131,84 +59,163 @@ extension Inventory {
     }
 }
 
-/// The skills one agent finds twice, in every session or while working in one project.
-struct ClashCard: View {
+/// The duplicated skills of one place: which copy each agent uses, then every skill once with its copies.
+struct ClashPlaceView: View {
     @Environment(\.tr) private var tr
-    let agent: String
+    let inventory: Inventory
+    /// Empty for the ones found in every session.
     let project: String
     let clashes: [Inventory.Clash]
+    /// Open from the start when it is the only place; with more, each one is closed so all of them show.
+    @State var expanded: Bool
+
+    private struct SkillCopies: Identifiable {
+        let name: String
+        let identical: Bool
+        let copies: [Inventory.Clash.Copy]
+        var id: String { name }
+    }
 
     var body: some View {
-        Card(padding: EdgeInsets(top: 14, leading: 16, bottom: 12, trailing: 10)) {
-            HStack(spacing: 10) {
-                HostTile(name: agent, size: 28)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(project.isEmpty
-                         ? tr("\(agent) · every session", "\(tr.value(agent)) · todas las sesiones")
-                         : tr("\(agent) · working in \(project)", "\(agent) · trabajando en \(project)"))
-                        .font(.system(size: 14, weight: .semibold))
-                    Text(rule).font(.system(size: 12)).foregroundStyle(Theme.secondary)
-                }
-            }
-            .padding(.bottom, 8)
-            ForEach(clashes, id: \.name) { clash in
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text(clash.name).font(.system(size: 13, weight: .medium))
+        Card(padding: EdgeInsets(top: 14, leading: 16, bottom: 8, trailing: 16)) {
+            let skills = skills
+            let count = skills.count
+            Text(tr("\(count) duplicated skill\(count == 1 ? "" : "s") ",
+                    "\(count) skill\(count == 1 ? "" : "s") duplicada\(count == 1 ? "" : "s") ")
+                 + Inventory.clashPlaces(clashes, tr))
+                .font(.system(size: 14, weight: .semibold))
+            note(project.isEmpty
+                 ? tr("They are in more than one of your global folders.",
+                      "Están en más de una de tus carpetas generales.")
+                 : tr("There is more than one copy within reach of the project. This is the one each agent uses there:",
+                      "Hay más de una copia al alcance del proyecto. Esta es la que usa allí cada agente:"),
+                 Theme.secondary)
+            VStack(spacing: 8) {
+                ForEach(agents, id: \.self) { agent in
+                    let use = use(of: agent)
+                    HStack(spacing: 8) {
+                        HostTile(name: inventory.displayName(of: agent), size: 22)
+                        Text(inventory.displayName(of: agent)).font(.system(size: 13, weight: .medium))
                         Spacer()
-                        if clash.extraTokens > 0 {
-                            Text("+\(clash.extraTokens)")
-                                .font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.warning)
-                        }
-                        Tag(text: clash.identical ? tr("Identical", "Idénticas") : tr("Different", "Distintas"),
-                            kind: clash.identical ? .accent : .warning)
+                        Text(use.text).font(.system(size: 12)).foregroundStyle(use.color)
                     }
-                    .padding(.trailing, 6)
-                    ForEach(Array(clash.copies.enumerated()), id: \.offset) { _, copy in copyRow(copy) }
                 }
-                .padding(.vertical, 6)
             }
+            .padding(.top, 12)
+            if agentsDisagree {
+                note(tr("They don't all use the same copy, and the copies differ: the same skill may not behave "
+                        + "the same in each agent.",
+                        "No todos usan la misma copia y no son iguales: la misma skill puede comportarse distinto "
+                        + "en cada agente."), Theme.warning)
+                    .padding(.top, 8)
+            }
+            RowButton(action: { expanded.toggle() }) {
+                HStack {
+                    Text(expanded ? tr("Hide the skills", "Ocultar las skills")
+                         : count == 1 ? tr("See the skill", "Ver la skill")
+                         : tr("See the \(count) skills", "Ver las \(count) skills"))
+                        .font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.accent)
+                    Spacer()
+                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.label)
+                        .accessibilityHidden(true)
+                }
+            }
+            .padding(.horizontal, -8).padding(.top, 8)
+            if expanded { ForEach(skills) { skillRow($0) } }
         }
     }
 
-    private var rule: String {
-        switch clashes.first?.outcome {
-        case "ignored": return tr("Uses one copy and ignores the rest.", "Usa una copia e ignora el resto.")
-        case "loaded_twice":
-            return tr("Loads every copy: they all take context.", "Carga todas las copias: todas ocupan contexto.")
-        default: return tr("Its docs do not say which copy it uses.", "Su documentación no dice qué copia usa.")
+    private func skillRow(_ skill: SkillCopies) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text(skill.name).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                Spacer()
+                Tag(text: skill.identical ? tr("Identical", "Idénticas") : tr("Different", "Distintas"),
+                    kind: skill.identical ? .accent : .warning)
+            }
+            ForEach(Array(skill.copies.enumerated()), id: \.offset) { _, copy in copyRow(copy) }
         }
+        .padding(.vertical, 8)
+    }
+
+    private func note(_ text: String, _ color: Color) -> some View {
+        Text(text).font(.system(size: 12)).foregroundStyle(color)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 4)
     }
 
     private func copyRow(_ copy: Inventory.Clash.Copy) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: copy.used == true ? "checkmark.circle.fill"
-                  : copy.used == false ? "xmark.circle" : "circle")
-                .font(.system(size: 12))
-                .foregroundStyle(copy.used == true ? Theme.accent : Theme.label)
-            Text(copy.folder).font(.system(size: 12, design: .monospaced))
-                .foregroundStyle(copy.used == false ? Theme.secondary : Theme.text)
-                .lineLimit(1)
-            Text(copy.modified).font(.system(size: 12)).foregroundStyle(Theme.secondary)
-            if let used = copy.used {
-                Text(used ? tr("used", "usada") : tr("ignored", "ignorada")).font(.system(size: 12))
-                    .foregroundStyle(used ? Theme.accent : Theme.secondary)
+            if !project.isEmpty {
+                Text(copy.isGlobal ? tr("Global", "General") : tr("Project", "Proyecto"))
+                    .font(.system(size: 12)).frame(width: 56, alignment: .leading)
             }
+            Text(copy.folder).font(.system(size: 12, design: .monospaced)).lineLimit(1)
             Spacer()
+            Text(copy.modified).font(.system(size: 12, design: .monospaced))
+                .help(tr("Last modified", "Última modificación"))
             Button { revealInFinder(copy.path) } label: {
                 Image(systemName: "folder").font(.system(size: 12))
             }
             .buttonStyle(GhostButtonStyle())
-            .foregroundStyle(Theme.secondary)
             .disabled(copy.path == nil)
             .help(tr("Reveal in Finder", "Mostrar en Finder"))
             .accessibilityLabel(tr("Reveal \(copy.folder) in Finder", "Mostrar \(copy.folder) en Finder"))
+        }
+        .foregroundStyle(Theme.secondary)
+    }
+
+    private var agents: [String] { Set(clashes.map(\.agent)).sorted() }
+
+    /// Each skill once, with the copies its agents see; two linked folders are the same copy.
+    private var skills: [SkillCopies] {
+        Dictionary(grouping: clashes, by: \.name).map { name, list in
+            var copies: [String: Inventory.Clash.Copy] = [:]
+            for copy in list.flatMap(\.copies) {
+                // Prefer the folder that holds the file over one that links to it.
+                if copies[copy.realPath] == nil || copy.path == copy.realPath { copies[copy.realPath] = copy }
+            }
+            return SkillCopies(name: name, identical: list.allSatisfy(\.identical),
+                               copies: copies.values.sorted {
+                                   $0.isGlobal != $1.isGlobal ? $0.isGlobal : $0.folder < $1.folder
+                               })
+        }
+        .sorted { $0.name < $1.name }
+    }
+
+    private func use(of agent: String) -> (text: String, color: Color) {
+        let own = clashes.filter { $0.agent == agent }
+        switch own.first?.outcome {
+        case "ignored":
+            let used = own.flatMap(\.copies).filter { $0.used == true }
+            if !project.isEmpty, used.allSatisfy(\.isGlobal) { return (tr("the global one", "la general"), Theme.text) }
+            if !project.isEmpty, !used.contains(where: \.isGlobal) {
+                return (tr("the project's", "la del proyecto"), Theme.text)
+            }
+            let folders = Set(used.map(\.folder))
+            return (folders.count == 1 ? folders.first ?? "" : tr("one, depending on the skill", "una, según la skill"),
+                    Theme.text)
+        case "loaded_twice":
+            let extra = own.reduce(0) { $0 + $1.extraTokens }
+            return (tr("all of them, ~\(extra) extra tokens", "todas, ~\(extra) tokens de más"), Theme.warning)
+        default:
+            return (tr("its docs don't say", "su documentación no lo dice"), Theme.secondary)
+        }
+    }
+
+    /// Two agents use different files for a skill whose copies are not the same.
+    private var agentsDisagree: Bool {
+        Dictionary(grouping: clashes, by: \.name).values.contains { list in
+            !list.allSatisfy(\.identical)
+                && Set(list.flatMap(\.copies).filter { $0.used == true }.map(\.realPath)).count > 1
         }
     }
 }
 
 struct DuplicateCard: View {
     @Environment(\.tr) private var tr
+    let inventory: Inventory
     let group: Inventory.Duplicate
 
     var body: some View {
@@ -230,8 +237,8 @@ struct DuplicateCard: View {
                 .padding(.bottom, 8)
             ForEach(Array(group.places.enumerated()), id: \.offset) { _, place in
                 HStack(spacing: 8) {
-                    HostTile(name: hostName(place.where), size: 22)
-                    Text(tr.value(place.where)).font(.system(size: 12)).lineLimit(1)
+                    HostTile(name: inventory.displayName(of: hostName(place.where)), size: 22)
+                    Text(tr.value(inventory.displayName(of: place.where))).font(.system(size: 12)).lineLimit(1)
                     Spacer()
                     if !group.identical, let hash = place.hash, !hash.isEmpty {
                         Text(String(hash.prefix(4)))
@@ -258,6 +265,7 @@ struct DuplicateCard: View {
             return Self.folderHosts.first { folder.hasPrefix($0.key) }?.value ?? "Claude Code"
         }
         if place.hasPrefix("Cursor") { return "Cursor" }
+        if place.hasPrefix(Inventory.antigravity) { return Inventory.antigravity }
         return place.components(separatedBy: " · ").first ?? place
     }
 
@@ -289,10 +297,21 @@ struct ChangesView: View {
                                    "Cada escaneo se compara con el anterior. Las diferencias aparecen aquí."))
         } else {
             ScrollView {
-                Card(padding: EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16)) {
-                    ForEach(Array(inventory.changes.enumerated()), id: \.offset) { index, change in
-                        ChangeEntry(change: change, first: index == 0,
-                                    last: index == inventory.changes.count - 1)
+                VStack(spacing: 10) {
+                    ForEach(inventory.changeDays) { day in
+                        Card(padding: EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16)) {
+                            HStack(alignment: .firstTextBaseline) {
+                                Text(day.title(tr)).font(.system(size: 14, weight: .semibold))
+                                Spacer()
+                                Text(day.summary(tr)).font(.system(size: 12)).foregroundStyle(Theme.secondary)
+                            }
+                            .padding(.bottom, 12)
+                            ForEach(Array(day.changes.enumerated()), id: \.offset) { index, change in
+                                ChangeEntry(inventory: inventory, change: change,
+                                            first: index == 0 && day.id == inventory.changeDays.first?.id,
+                                            last: index == day.changes.count - 1)
+                            }
+                        }
                     }
                 }
             }
@@ -303,6 +322,7 @@ struct ChangesView: View {
 
 struct ChangeEntry: View {
     @Environment(\.tr) private var tr
+    let inventory: Inventory
     let change: Inventory.Change
     let first: Bool
     let last: Bool
@@ -318,57 +338,253 @@ struct ChangeEntry: View {
                 if !last { Rectangle().fill(Theme.line).frame(width: 1) }
             }
             .frame(width: 18)
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 8) {
                 Text(title).font(.system(size: 13, weight: .semibold))
                 if let note = change.note, !note.isEmpty {
                     Text(tr.value(note)).font(.system(size: 12)).foregroundStyle(Theme.secondary)
                 }
-                ForEach(change.added, id: \.self) { line("+ \(tr.changeId($0))", Theme.accent) }
-                ForEach(change.removed, id: \.self) { line("− \(tr.changeId($0))", Theme.warning) }
-                ForEach(foundGroups, id: \.folder) { group in
-                    let count = group.count == 1 ? tr("1 item", "1 elemento")
-                        : tr("\(group.count) items", "\(group.count) elementos")
-                    line("○ \(tr.changeId(group.folder)) · \(count)", Theme.secondary)
-                }
-                if !foundGroups.isEmpty {
-                    Text(tr("First read of these folders: already there, not installed now.",
-                            "Carpetas leídas por primera vez: ya estaban, no se han instalado ahora."))
-                        .font(.system(size: 12)).foregroundStyle(Theme.secondary)
-                }
+                ForEach(inventory.changeGroups(change, tr)) { ChangeGroupRow(group: $0) }
             }
             .padding(.bottom, last ? 0 : 16)
             Spacer(minLength: 0)
         }
     }
 
-    private func line(_ text: String, _ color: Color) -> some View {
-        Text(text)
-            .font(.system(size: 12, weight: .medium, design: .monospaced))
-            .foregroundStyle(color)
-            .textSelection(.enabled)
+    private var title: String { Inventory.parse(change.when).map(tr.time) ?? change.when }
+}
+
+/// One line of an entry: an item, a few, or a count that opens the names.
+struct ChangeGroupRow: View {
+    @Environment(\.tr) private var tr
+    let group: ChangeGroup
+    @State private var expanded = false
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: symbol).font(.system(size: 12)).foregroundStyle(color)
+                .accessibilityLabel(action)
+            VStack(alignment: .leading, spacing: 2) {
+                if group.isLong {
+                    Button { expanded.toggle() } label: {
+                        HStack(spacing: 6) {
+                            Text(group.title)
+                            Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                                .font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.label)
+                                .accessibilityHidden(true)
+                            Spacer(minLength: 0)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    Text(group.title).textSelection(.enabled)
+                }
+                if !group.detail.isEmpty {
+                    Text(group.detail).font(.system(size: 12, weight: .regular)).foregroundStyle(Theme.secondary)
+                }
+                if group.action == .found {
+                    Text(tr("Already there, read for the first time",
+                            "Ya estaba, leído por primera vez"))
+                        .font(.system(size: 12, weight: .regular)).foregroundStyle(Theme.secondary)
+                }
+                if expanded {
+                    Text(group.names.joined(separator: "\n"))
+                        .font(.system(size: 12, weight: .regular)).lineSpacing(4).foregroundStyle(Theme.secondary)
+                        .textSelection(.enabled)
+                        .padding(.top, 4)
+                }
+            }
+            .font(.system(size: 13, weight: .medium))
+            .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
-    private var title: String { changeTitle(change.when, tr) }
-
-    /// "Skill · Cursor · projects · name" grouped by what goes between the kind and the name.
-    private var foundGroups: [(folder: String, count: Int)] {
-        Dictionary(grouping: change.found ?? []) { id -> String in
-            let parts = id.components(separatedBy: " · ")
-            // Hook ids go on after the project with their event, matcher and hash.
-            if parts.count > 2, parts[1].hasPrefix("project: ") { return parts[1] }
-            return parts.count > 2 ? parts[1..<(parts.count - 1)].joined(separator: " · ") : id
+    private var symbol: String {
+        switch group.action {
+        case .added: return "plus.circle.fill"
+        case .removed: return "minus.circle.fill"
+        case .found: return "circle"
         }
-        .map { (folder: $0.key, count: $0.value.count) }
-        .sorted { $0.folder < $1.folder }
+    }
+
+    private var color: Color {
+        switch group.action {
+        case .added: return Theme.accent
+        case .removed: return Theme.warning
+        case .found: return Theme.label
+        }
+    }
+
+    private var action: String {
+        switch group.action {
+        case .added: return tr("Added", "Añadido")
+        case .removed: return tr("Removed", "Quitado")
+        case .found: return tr("Already there", "Ya estaba")
+        }
     }
 }
 
-/// "Today, 09:42", "Yesterday, 18:10" or "12 Dec, 11:05".
-func changeTitle(_ when: String, _ tr: Tr) -> String {
-    guard let date = Inventory.parse(when) else { return when }
-    let time = tr.time(date)
-    let calendar = Calendar.current
-    if calendar.isDateInToday(date) { return tr("Today, \(time)", "Hoy, \(time)") }
-    if calendar.isDateInYesterday(date) { return tr("Yesterday, \(time)", "Ayer, \(time)") }
-    return "\(date.formatted(.dateTime.day().month(.abbreviated).locale(tr.locale))), \(time)"
+/// Items of one kind and place that were added, removed or found in the same scan.
+struct ChangeGroup: Identifiable {
+    enum Action: String { case added, removed, found }
+
+    let action: Action
+    let kind: String
+    /// What the id says between the kind and the name: a folder, a file, a project.
+    let source: String
+    var names: [String]
+    /// "37 skills", for more names than fit in a line.
+    var count = ""
+    var detail = ""
+
+    var id: String { "\(action.rawValue)|\(kind)|\(source)" }
+    var isLong: Bool { names.count > 3 }
+    var title: String { isLong ? count : names.joined(separator: ", ") }
+}
+
+extension Inventory {
+    func changeGroups(_ change: Change, _ tr: Tr) -> [ChangeGroup] {
+        var groups: [ChangeGroup] = []
+        for (action, ids) in [(ChangeGroup.Action.added, change.added), (.removed, change.removed),
+                              (.found, change.found ?? [])] {
+            for id in ids {
+                let (kind, source, name) = Self.changeParts(id)
+                if let i = groups.firstIndex(where: { $0.action == action && $0.kind == kind && $0.source == source }) {
+                    groups[i].names.append(name)
+                } else {
+                    groups.append(ChangeGroup(action: action, kind: kind, source: source, names: [name]))
+                }
+            }
+        }
+        return groups.map { group in
+            var group = group
+            let (one, many) = Self.kindNames(group.kind, tr)
+            let kind = group.names.count == 1 ? one : many
+            let place = changePlace(kind: group.kind, source: group.source, tr)
+            group.count = "\(group.names.count) \(many)"
+            let parts = group.isLong ? [place] : [kind.prefix(1).uppercased() + kind.dropFirst(), place]
+            group.detail = parts.filter { !$0.isEmpty }.joined(separator: " · ")
+            return group
+        }
+    }
+
+    /// Splits an id from the scanner's `ids()`. The first versions wrote some of its words in Spanish.
+    private static func changeParts(_ id: String) -> (kind: String, source: String, name: String) {
+        let parts = id.components(separatedBy: " · ")
+        guard parts.count > 1 else { return ("", "", id) }
+        let kind = ["Agente": "Agent", "Herramienta": "Tool"][parts[0]] ?? parts[0]
+        if kind == "Hook", parts.count > 4 {
+            // "Hook · source · event · matcher · hash": the hash says nothing to a person.
+            let start = parts.count - 3
+            let name = [parts[start], parts[start + 1]].filter { !$0.isEmpty }.joined(separator: " · ")
+            return (kind, parts[1..<start].joined(separator: " · "), name)
+        }
+        return (kind, parts[1..<(parts.count - 1)].joined(separator: " · "), parts[parts.count - 1])
+    }
+
+    private static func kindNames(_ kind: String, _ tr: Tr) -> (one: String, many: String) {
+        switch kind {
+        case "Skill": return ("skill", "skills")
+        case "Agent": return (tr("agent", "agente"), tr("agents", "agentes"))
+        case "Command": return (tr("command", "comando"), tr("commands", "comandos"))
+        case "Plugin": return ("plugin", "plugins")
+        case "Hook": return ("hook", "hooks")
+        case "MCP": return (tr("MCP server", "servidor MCP"), tr("MCP servers", "servidores MCP"))
+        case "Tool": return (tr("CLI tool", "herramienta CLI"), tr("CLI tools", "herramientas CLI"))
+        case "App": return ("app", "apps")
+        default: return (kind, kind)
+        }
+    }
+
+    /// "OpenCode", "Claude Code · in my-project", ".agents/skills · in projects".
+    private func changePlace(kind: String, source: String, _ tr: Tr) -> String {
+        guard !source.isEmpty else { return "" }
+        var parts = source.components(separatedBy: " · ")
+        var place = ""
+        for prefix in ["project: ", "proyecto: "] where parts[0].hasPrefix(prefix) {
+            place = tr("in ", "en ") + parts.removeFirst().dropFirst(prefix.count)
+            break
+        }
+        if let last = parts.last, ["projects", "proyectos"].contains(last) {
+            place = tr("in projects", "en proyectos")
+            parts.removeLast()
+        }
+        let rest = parts.joined(separator: " · ")
+        let owner: String
+        switch kind {
+        case "Skill":
+            switch rest {
+            case "Shared folder .agents": owner = ".agents/skills"
+            case "Shared folder ~/.agents": owner = "~/.agents/skills"
+            case Self.antigravityShared: owner = Self.antigravity
+            default:
+                owner = Self.builtInHost(rest).map { displayName(of: $0) + tr(" · built-in", " · integradas") }
+                    ?? displayName(of: rest)
+            }
+        case "MCP":
+            if rest.contains(".cursor") { owner = displayName(of: "Cursor")
+            } else if rest.contains("mcp_config.json") { owner = Self.antigravity
+            } else if rest.contains(".gemini") { owner = "Gemini CLI"
+            } else if rest.contains("opencode") { owner = "OpenCode"
+            } else if rest.isEmpty || rest.hasPrefix("~/.claude") {
+                owner = "Claude Code"
+                // "~/.claude.json · folder": a server set for one project only.
+                if place.isEmpty, parts.count > 1 { place = tr("in ", "en ") + parts[1] }
+            } else { owner = tr.value(rest) }
+        case "Agent" where rest.contains(".cursor"): owner = displayName(of: "Cursor")
+        case "Agent" where rest.contains(".gemini/config") || rest.contains(".agents"): owner = Self.antigravity
+        case "Agent" where rest.contains(".gemini"): owner = "Gemini CLI"
+        case "Agent" where rest.contains("opencode"): owner = "OpenCode"
+        default:
+            // Commands, hooks and the other agents are Claude Code's.
+            owner = rest.isEmpty || rest == "usuario" ? "Claude Code" : "Claude Code · " + tr.value(rest)
+        }
+        return [owner, place].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+}
+
+/// The scans of one day that found differences, newest first.
+struct ChangeDay: Identifiable {
+    /// "yyyy-MM-dd", as the scanner writes it.
+    let id: String
+    var changes: [Inventory.Change]
+
+    var hasChanges: Bool { changes.contains { !($0.added.isEmpty && $0.removed.isEmpty) } }
+    var date: Date? { changes.first.flatMap { Inventory.parse($0.when) } }
+
+    /// "Today", "Yesterday" or "12 Dec".
+    func title(_ tr: Tr) -> String {
+        guard let date else { return id }
+        if Calendar.current.isDateInToday(date) { return tr("Today", "Hoy") }
+        if Calendar.current.isDateInYesterday(date) { return tr("Yesterday", "Ayer") }
+        return date.formatted(.dateTime.day().month(.abbreviated).locale(tr.locale))
+    }
+
+    func summary(_ tr: Tr) -> String {
+        Inventory.changeSummary(added: changes.reduce(0) { $0 + $1.added.count },
+                                removed: changes.reduce(0) { $0 + $1.removed.count }, tr)
+    }
+}
+
+extension Inventory {
+    var changeDays: [ChangeDay] {
+        var days: [ChangeDay] = []
+        for change in changes {
+            let day = String(change.when.prefix(10))
+            if days.last?.id == day {
+                days[days.count - 1].changes.append(change)
+            } else {
+                days.append(ChangeDay(id: day, changes: [change]))
+            }
+        }
+        return days
+    }
+
+    /// "1 added, 2 removed", without the part that is zero.
+    static func changeSummary(added: Int, removed: Int, _ tr: Tr) -> String {
+        var parts: [String] = []
+        if added > 0 { parts.append(tr("\(added) added", "\(added) añadido\(added == 1 ? "" : "s")")) }
+        if removed > 0 { parts.append(tr("\(removed) removed", "\(removed) quitado\(removed == 1 ? "" : "s")")) }
+        return parts.joined(separator: ", ")
+    }
 }

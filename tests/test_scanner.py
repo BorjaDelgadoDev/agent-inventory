@@ -1,6 +1,8 @@
 """Runs the scanner against a fake home folder. Run: python3 -m unittest discover -s tests"""
+import importlib.util
 import json
 import os
+import plistlib
 import subprocess
 import sys
 import tempfile
@@ -18,6 +20,12 @@ FIXTURE = {
         "split": {"command": "srv", "args": ["LEAK_args"], "env": {"KEY": "LEAK_env"}},
         "header": {"url": "https://h.example", "headers": {"Authorization": "LEAK_header"}},
     }},
+    ".cursor/mcp.json": {"mcpServers": {
+        "cursor": {"type": "stdio", "command": "srv", "args": ["LEAK_c_args"], "env": {"K": "LEAK_c_env"}}}},
+    ".gemini/settings.json": {"apiKey": "LEAK_g_key", "mcpServers": {
+        "gemini": {"httpUrl": "https://u:LEAK_g_user@g.example/LEAK_g_path", "headers": {"X": "LEAK_g_header"}}}},
+    ".config/opencode/opencode.json": {"provider": {"key": "LEAK_o_key"}, "mcp": {"servers": {
+        "opencode": {"type": "local", "command": ["npx", "--token=LEAK_o_arg"], "environment": {"K": "LEAK_o_env"}}}}},
     ".claude/settings.json": {
         "env": {"TOKEN": "LEAK_settings_env"},
         "hooks": {"Stop": [{"hooks": [
@@ -55,7 +63,8 @@ class ScannerTest(unittest.TestCase):
 
     def test_reads_the_fixture(self):
         data = json.loads((self.out / "inventory.json").read_text(encoding="utf-8"))
-        self.assertEqual({"url", "inline", "prefixed", "split", "header"}, {m["name"] for m in data["mcp"]})
+        self.assertEqual({"url", "inline", "prefixed", "split", "header", "cursor", "gemini", "opencode"},
+                         {m["name"] for m in data["mcp"]})
         self.assertEqual(2, len(data["hooks"]))
         self.assertEqual({"https://git.example/repo.git", "git.example:org/repo.git"},
                          {m["repo"] for m in data["marketplaces"]})
@@ -95,15 +104,17 @@ class MalformedConfigTest(unittest.TestCase):
 
     FILES = ("projects/repo/.mcp.json", "projects/repo/.claude/settings.json", ".claude.json",
              ".claude/settings.json", ".claude/plugins/installed_plugins.json",
-             ".claude/plugins/known_marketplaces.json", "out/last.json", "out/changes.json")
+             ".claude/plugins/known_marketplaces.json", "out/last.json", "out/changes.json",
+             ".cursor/mcp.json", ".gemini/settings.json", ".config/opencode/opencode.json",
+             "projects/repo/.cursor/mcp.json", "projects/repo/.gemini/settings.json", "projects/repo/opencode.jsonc")
     SHAPES = (
         [], [1], "text", 5, None,
         {"mcpServers": [1], "hooks": [1], "plugins": [1], "projects": [1], "enabledPlugins": [1],
-         "permissions": [1], "env": 5, "extraKnownMarketplaces": [1], "ids": 5},
+         "permissions": [1], "env": 5, "mcp": [1], "extraKnownMarketplaces": [1], "ids": 5},
         {"mcpServers": {"a": {"env": 5, "type": 1}, "b": 1}, "hooks": {"Stop": [1, {"hooks": 5}, {"hooks": [1]}]},
          "plugins": {"p": [1, {"installPath": 5, "installedAt": 5}]}, "projects": {"x": 1},
          "permissions": {"allow": 5, "deny": 5}, "extraKnownMarketplaces": {"m": 1, "n": {"source": 1}},
-         "ids": [{}]},
+         "ids": [{}], "mcp": {"servers": {"a": 1, "b": {"command": []}, "c": {"command": [5], "environment": 5}}}},
     )
 
     def test_scan_survives_unexpected_json_shapes(self):
@@ -250,6 +261,13 @@ class SkillSourcesTest(unittest.TestCase):
         self.assertEqual([], data["clashes"])
         self.assertEqual([], data["duplicates"])
 
+    def test_folders_each_agent_reads_are_listed(self):
+        data = self.scan()
+        reads = data["reads"]
+        self.assertEqual(["Cursor"], data["claude_agents_readers"])
+        self.assertIn("Claude Code", reads["OpenCode"])
+        self.assertNotIn("Claude Code", reads["Gemini CLI"])
+
     def test_codex_loads_both_copies(self):
         self.open_project()
         (self.home / ".codex").mkdir()
@@ -331,6 +349,125 @@ class SkillSourcesTest(unittest.TestCase):
                           ["Skill · Shared folder .agents · projects · was-there"]), self.latest())
 
 
+class AgentMcpTest(unittest.TestCase):
+    """MCP servers of the agents other than Claude Code, each in its own file and format."""
+
+    setUp, scan = SkillSourcesTest.setUp, SkillSourcesTest.scan
+
+    def write(self, name, text):
+        path = self.home / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text if isinstance(text, str) else json.dumps(text), encoding="utf-8")
+
+    def rows(self):
+        return {m["name"]: (m["agent"], m["project"], m["type"], m["target"], m["env_vars"], m["enabled"])
+                for m in self.scan()["mcp"]}
+
+    def test_each_agent_and_project(self):
+        server = {"command": "/bin/srv", "env": {"A": "1"}}
+        self.write(".cursor/mcp.json", {"mcpServers": {"c": server}})
+        self.write("Projects/app/.cursor/mcp.json", {"mcpServers": {"cp": {"url": "https://h.example/mcp"}}})
+        self.write("Projects/app/.gemini/settings.json", {"mcpServers": {"gp": {"httpUrl": "https://g.example"}}})
+        self.write("Projects/app/.mcp.json", {"mcpServers": {"claude": server}})
+        self.assertEqual({
+            "c": ("Cursor", "", "stdio", "srv", 1, True), "cp": ("Cursor", "app", "http", "h.example", 0, True),
+            "gp": ("Gemini CLI", "app", "http", "g.example", 0, True),
+            "claude": ("Claude Code", "app", "stdio", "srv", 1, True)}, self.rows())
+
+    def test_opencode_formats(self):
+        self.write(".config/opencode/opencode.json",
+                   {"mcp": {"old": {"type": "local", "command": ["npx", "x"], "enabled": False}}})
+        self.write("Projects/app/opencode.jsonc", """{
+            // "commented": out
+            "mcp": {"timeout": 5, "mixed": {"command": ["npx"]}, "servers": { /* new place */
+                "new": {"type": "remote", "url": "https://o.example//x", "disabled": true,},
+            }},
+        }""")
+        self.assertEqual({"old": ("OpenCode", "", "stdio", "npx", 0, False),
+                          "mixed": ("OpenCode", "app", "stdio", "npx", 0, True),
+                          "new": ("OpenCode", "app", "http", "o.example", 0, False)}, self.rows())
+
+    def test_servers_a_newer_scanner_finds_are_not_installs(self):
+        self.write(".cursor/mcp.json", {"mcpServers": {"before": {"command": "a"}}})
+        self.scan()
+        last = self.home / "out" / "last.json"
+        data = json.loads(last.read_text(encoding="utf-8"))
+        data["sources"] = [s for s in data["sources"] if not s.endswith("mcp.json")]
+        data["ids"] = [i for i in data["ids"] if not i.startswith("MCP")]
+        last.write_text(json.dumps(data), encoding="utf-8")
+        latest = self.scan()["changes"][0]
+        self.assertEqual(([], ["MCP · ~/.cursor/mcp.json · before"]), (latest["added"], latest.get("found")))
+        self.write(".cursor/mcp.json", {"mcpServers": {"before": {"command": "a"}, "later": {"command": "b"}}})
+        latest = self.scan()["changes"][0]
+        self.assertEqual((["MCP · ~/.cursor/mcp.json · later"], None), (latest["added"], latest.get("found")))
+
+
+class AgentAgentsTest(unittest.TestCase):
+    """Agent definitions of the agents other than Claude Code."""
+
+    setUp, scan, write = SkillSourcesTest.setUp, SkillSourcesTest.scan, AgentMcpTest.write
+
+    def test_each_agent_and_project(self):
+        self.write(".claude/agents/mine.md", "---\nname: mine\n---\n")
+        self.write(".cursor/agents/c.md", "---\ndescription: Checks\n---\n")
+        self.write(".gemini/agents/file.md", "---\nname: g\nmodel: inherit\n---\n")
+        self.write(".config/opencode/agents/team/review.md", "---\nmodel: a/b\n---\n")
+        self.write("Projects/app/.cursor/agents/p.md", "---\nname: p\n---\n")
+        self.write("Projects/app/opencode.json", {"agents": {
+            "json": {"description": "D", "system": "token=s3cret"}, "build": {"model": "x"}, "odd": 3}})
+        data = self.scan()
+        self.assertEqual({
+            ("mine", None, "usuario"), ("c", "Cursor", "~/.cursor/agents"), ("g", "Gemini CLI", "~/.gemini/agents"),
+            ("team/review", "OpenCode", "~/.config/opencode/agents"),
+            ("p", "Cursor", "project: app · .cursor/agents"), ("json", "OpenCode", "project: app · opencode.json"),
+            ("odd", "OpenCode", "project: app · opencode.json"),
+        }, {(a["name"], a.get("agent"), a["source"]) for a in data["agents"]})
+        self.assertNotIn("s3cret", json.dumps(data))
+
+    def test_antigravity_counts_only_where_it_has_been_run(self):
+        self.write("Projects/app/.agents/agents/flat.md", "---\nname: flat\n---\n")
+        self.write("Projects/app/.agents/agents/nested/agent.md", "---\ndescription: D\n---\n")
+        self.write("Projects/app/.agents/mcp_config.json", {"mcpServers": {"p": {"command": "/bin/srv"}}})
+        self.write(".gemini/config/mcp_config.json", {"mcpServers": {
+            "g": {"serverUrl": "https://u:s3cret@h.example/s3cret", "headers": {"X": "s3cret"}, "disabled": True}}})
+        self.write(".gemini/config/skills/one/SKILL.md", "---\nname: one\n---\n")
+        before = self.scan()
+        self.assertEqual(([], []), (before["agents"], before["mcp"]))
+        self.assertNotIn("Antigravity CLI", before["reads"])
+
+        self.write(".gemini/antigravity-cli/settings.json", {})
+        shipped = ".gemini/antigravity-cli/builtin/skills"
+        self.write(f"{shipped}/guide/SKILL.md", "---\nname: guide\n---\n")
+        for variant in ("swarm", "swarm_sizing"):
+            self.write(f"{shipped}/{variant}/SKILL.md", "---\nname: swarm\ndisable-model-invocation: true\n---\n")
+        data = self.scan()
+        self.assertEqual({("flat", "Antigravity CLI"), ("nested", "Antigravity CLI")},
+                         {(a["name"], a["agent"]) for a in data["agents"]})
+        self.assertEqual({("p", "app", "srv", True), ("g", "", "h.example", False)},
+                         {(m["name"], m["project"], m["target"], m["enabled"]) for m in data["mcp"]})
+        self.assertEqual(["one"], [s["name"] for s in data["skills"]["Antigravity CLI (shared)"]])
+        self.assertEqual([("guide", "Antigravity CLI"), ("swarm", "Antigravity CLI")],
+                         [(s["name"], s["origin"]) for s in data["skills"]["Antigravity CLI (built-in)"]])
+        self.assertNotIn("s3cret", json.dumps(data))
+        self.assertEqual([], data["changes"][0]["added"])
+
+    def test_agents_a_newer_scanner_finds_are_not_installs(self):
+        self.write(".cursor/agents/before.md", "")
+        self.write("Projects/app/.gemini/agents/old.md", "")
+        self.scan()
+        last = self.home / "out" / "last.json"
+        data = json.loads(last.read_text(encoding="utf-8"))
+        data["sources"] = [s for s in data["sources"] if not s.endswith("/agents")]
+        data["ids"] = [i for i in data["ids"] if not i.startswith("Agent")]
+        last.write_text(json.dumps(data), encoding="utf-8")
+        latest = self.scan()["changes"][0]
+        self.assertEqual(([], ["Agent · project: app · .gemini/agents · old", "Agent · ~/.cursor/agents · before"]),
+                         (latest["added"], latest.get("found")))
+        self.write(".cursor/agents/later.md", "")
+        latest = self.scan()["changes"][0]
+        self.assertEqual((["Agent · ~/.cursor/agents · later"], None), (latest["added"], latest.get("found")))
+
+
 class SkillBudgetTest(unittest.TestCase):
     def budget(self, settings):
         with tempfile.TemporaryDirectory() as tmp:
@@ -351,6 +488,25 @@ class SkillBudgetTest(unittest.TestCase):
         for bad in ("0.5", True, 0, 3, None):
             with self.subTest(bad=bad):
                 self.assertEqual((200000, 2000), self.budget({"skillListingBudgetFraction": bad}))
+
+class AppVersionTest(unittest.TestCase):
+    """Called directly: a scan would find the apps really installed in /Applications first."""
+
+    def test_reads_the_version_and_survives_a_broken_plist(self):
+        spec = importlib.util.spec_from_file_location("inventory", SCANNER)
+        scanner = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(scanner)
+        good = plistlib.dumps({"CFBundleShortVersionString": "2.4.4"})
+        cases = {"good": (good, "2.4.4"), "list": (plistlib.dumps([1]), ""), "empty": (b"", ""),
+                 "text": (b"not a plist", ""), "cut": (good[:-20], ""), "missing": (None, "")}
+        for name, (content, expected) in cases.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
+                app = Path(tmp) / "X.app"
+                (app / "Contents").mkdir(parents=True)
+                if content is not None:
+                    (app / "Contents" / "Info.plist").write_bytes(content)
+                self.assertEqual(expected, scanner.app_version(app))
+
 
 if __name__ == "__main__":
     unittest.main()

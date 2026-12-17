@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import UserNotifications
 
 /// Why the panel has no fresh data. Kept as a case so its text follows the interface language.
@@ -16,14 +16,21 @@ enum ScanFailure {
         }
     }
 
+    /// One line: of a Python traceback, the last one, which names the error.
     func detail(_ tr: Tr) -> String {
         switch self {
-        case .scanner(let message): return message
+        case .scanner(let message): return message.split(whereSeparator: \.isNewline).last.map(String.init) ?? message
         case .missingScript: return tr("Scanner script not found", "No se encuentra el script del escáner")
         case .unreadable:
             return tr("inventory.json does not have the expected format",
                       "inventory.json no tiene el formato esperado")
         }
+    }
+
+    /// Everything known about the error, to paste it somewhere.
+    func fullDetail(_ tr: Tr) -> String {
+        if case .scanner(let message) = self { return message }
+        return detail(tr)
     }
 }
 
@@ -41,6 +48,7 @@ final class Store: ObservableObject {
         .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("AgentInventory", isDirectory: true)
     private var timer: Timer?
+    static let scanInterval: TimeInterval = 30 * 60
     private let seenKey = "lastNotifiedChange"
 
     /// Where the scanner script lives: bundled in the app, or the AGENT_INVENTORY_SCRIPT override.
@@ -56,9 +64,23 @@ final class Store: ObservableObject {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { _, _ in }
         load()
         refresh(notify: false)
-        timer = Timer.scheduledTimer(withTimeInterval: 30 * 60, repeats: true) { [weak self] _ in
+        timer = Timer.scheduledTimer(withTimeInterval: Self.scanInterval, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refresh(notify: true) }
         }
+        // The timer stops while the Mac sleeps: without this the data could stay hours old after waking.
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.isStale(now: Date()) else { return }
+                self.refresh(notify: true)
+            }
+        }
+    }
+
+    /// Older than one scan interval, plus the time a scan may take.
+    func isStale(now: Date) -> Bool {
+        guard let date = inventory?.generatedDate else { return true }
+        return now.timeIntervalSince(date) > Self.scanInterval + 5 * 60
     }
 
     func load() {
@@ -91,10 +113,13 @@ final class Store: ObservableObject {
             var message: String?
             do {
                 try process.run()
+                // Read before waiting: a full pipe would block the scanner forever.
+                let output = errors.fileHandleForReading.readDataToEndOfFile()
                 process.waitUntilExit()
                 if process.terminationStatus != 0 {
-                    let text = String(data: errors.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)
-                    message = String((text ?? "scan failed").suffix(200))
+                    let text = String(decoding: output, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+                    message = text.isEmpty ? "The scanner ended with code \(process.terminationStatus)"
+                        : String(text.suffix(4000))
                 }
             } catch {
                 message = error.localizedDescription
@@ -105,21 +130,22 @@ final class Store: ObservableObject {
                 self.failure = result.map { .scanner($0) }
                 if result == nil {
                     self.load()
-                    if notify { self.notifyIfChanged() }
+                    self.notifyIfChanged(quietly: !notify)
                 }
             }
         }
     }
 
-    private func notifyIfChanged() {
+    /// `quietly` only marks the last change as seen, so a later scan doesn't announce it as new.
+    private func notifyIfChanged(quietly: Bool) {
         guard let latest = inventory?.changes.first,
               !(latest.added.isEmpty && latest.removed.isEmpty),
               UserDefaults.standard.string(forKey: seenKey) != latest.when else { return }
         UserDefaults.standard.set(latest.when, forKey: seenKey)
+        if quietly { return }
         let content = UNMutableNotificationContent()
         content.title = "Agent Inventory"
-        content.body = Tr.current("\(latest.added.count) added, \(latest.removed.count) removed",
-                                  "\(latest.added.count) añadidos, \(latest.removed.count) quitados")
+        content.body = latest.summary(Tr.current)
         UNUserNotificationCenter.current().add(
             UNNotificationRequest(identifier: latest.when, content: content, trigger: nil))
     }

@@ -41,7 +41,7 @@ struct Tr {
     func value(_ raw: String) -> String {
         switch raw {
         case "usuario": return self("user", "usuario")
-        case "hereda": return self("inherit", "hereda")
+        case "hereda", "inherit": return self("inherit", "hereda")
         case "Own or other": return self("Own or other", "Propia u otra")
         case "yes": return self("yes", "sí")
         case "no": return "no"
@@ -55,11 +55,6 @@ struct Tr {
             if spanish, raw.hasPrefix("project: ") { return "proyecto: " + raw.dropFirst(9) }
             return raw
         }
-    }
-
-    /// A change id such as "Agent · usuario · name", with its fixed values translated.
-    func changeId(_ id: String) -> String {
-        id.components(separatedBy: " · ").map(value).joined(separator: " · ")
     }
 }
 

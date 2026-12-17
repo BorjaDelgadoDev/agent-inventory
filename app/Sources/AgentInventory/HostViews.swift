@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// One host: its numbers, heaviest skills and, for Claude Code, MCP servers, hooks and plugins.
+/// One host: the same four numbers for all, its heaviest skills, what it reads from others and its lists.
 struct HostDetailView: View {
     @Environment(\.tr) private var tr
     let inventory: Inventory
@@ -13,35 +13,49 @@ struct HostDetailView: View {
         }
         ScrollView {
             VStack(spacing: 10) {
-                HStack(spacing: 8) {
-                    StatTile(value: "\(host.allSkills.count)", label: "Skills")
-                    if host.isClaudeCode {
-                        StatTile(value: "\(inventory.agents.count)", label: tr("Agents", "Agentes"))
-                    } else {
-                        StatTile(value: "\(host.builtInCount)", label: tr("Built-in", "Integradas"))
-                    }
+                HStack(alignment: .top, spacing: 8) {
+                    StatTile(title: "Skills", value: borrowed.isEmpty ? general(host.skills.count) : own(host.skills.count),
+                             note: builtInNote, inProjects: host.projectSkills.count)
+                    let agents = inventory.agents(of: host.name)
+                    let projectAgents = agents.filter(\.isFromProject).count
+                    StatTile(title: tr("Agents", "Agentes"),
+                             value: borrowedAgents.isEmpty ? general(agents.count - projectAgents)
+                                 : tr("\(agents.count - projectAgents) own", "\(agents.count - projectAgents) propio\(agents.count - projectAgents == 1 ? "" : "s")"),
+                             inProjects: projectAgents)
+                    let servers = inventory.mcp(of: host.name)
+                    let projectServers = servers.filter { !($0.project ?? "").isEmpty }.count
+                    StatTile(title: "MCP", value: general(servers.count - projectServers), inProjects: projectServers)
                     if host.isClaudeCode, let budget = inventory.skillBudget {
-                        StatTile(value: "\(tokenText(host.tokens)) / \(tokenText(budget))", label: tr("Skill list budget", "Presupuesto de skills"),
-                                 color: Theme.budget(host.tokens, of: budget))
+                        StatTile(title: "Tokens", value: "\(tokenText(host.tokens)) / \(tokenText(budget))",
+                                 color: Theme.budget(host.tokens, of: budget), note: tr("from skills", "de las skills"))
                             .help(budgetHelp(budget))
                     } else {
-                        StatTile(value: tokenText(host.tokens), label: tr("Tokens loaded", "Tokens cargados"), accent: true)
+                        StatTile(title: "Tokens", value: tokenText(inventory.sessionTokens(of: host)),
+                                 color: Theme.accent, note: tr("from skills", "de las skills"))
                     }
                 }
+                .fixedSize(horizontal: false, vertical: true)
                 if !host.allSkills.isEmpty { heaviest }
-                if host.isClaudeCode {
-                    ForEach(ItemKind.allCases, id: \.self) { kind in
-                        let items = inventory.items(kind, tr)
-                        if !items.isEmpty { ItemsPreview(kind: kind, items: items, route: $route) }
-                    }
-                    if !inventory.mcp.isEmpty { servers }
-                    if !inventory.hooks.isEmpty || !inventory.plugins.isEmpty { hooksAndPlugins }
+                if !borrowed.isEmpty || !borrowedAgents.isEmpty { alsoReads }
+                ForEach(ItemKind.inDetail.filter { $0.hasHosts || host.isClaudeCode }, id: \.self) { kind in
+                    let items = inventory.items(kind, tr, host: host.name)
+                    if !items.isEmpty { ItemsPreview(kind: kind, items: items, host: host.name, route: $route) }
                 }
             }
         }
         .scrollIndicators(.never)
         PanelFooter(text: tr("Tokens: skill descriptions loaded in every session",
-                             "Tokens: descripciones de skills cargadas en cada sesión"))
+                             "Tokens: lo que ocupan las skills en cada sesión"))
+    }
+
+    /// What loads in every session, as opposed to the projects' line below it.
+    private func general(_ count: Int) -> String {
+        tr("\(count) general", "\(count) general\(count == 1 ? "" : "es")")
+    }
+
+    /// For agents that also read other agents' folders, listed under "Also reads".
+    private func own(_ count: Int) -> String {
+        tr("\(count) own", "\(count) propia\(count == 1 ? "" : "s")")
     }
 
     private func budgetHelp(_ budget: Int) -> String {
@@ -55,86 +69,91 @@ struct HostDetailView: View {
                   + "cuando debería.")
     }
 
+    /// Where each agent keeps its global configuration.
+    private static let folders = [
+        "Claude Code": "~/.claude", "Cursor": "~/.cursor", "Grok Build": "~/.cursor", "Gemini CLI": "~/.gemini",
+        "Antigravity CLI": "~/.gemini/config",
+        "OpenCode": "~/.config/opencode", "Codex": "~/.codex",
+    ]
+
+    /// How many skills come with the agent, if any do.
+    private var builtInNote: String? {
+        guard host.builtInCount > 0 else { return nil }
+        return host.builtInCount == host.skills.count ? tr("built-in", "integradas")
+            : tr("\(host.builtInCount) built-in", "\(host.builtInCount) integradas")
+    }
+
     private var subtitle: String {
-        [host.version.map { "v\($0)" }, host.isClaudeCode ? "~/.claude" : nil]
+        [host.version.map { "v\($0)" }, Self.folders[host.name]]
             .compactMap { $0 }.joined(separator: " · ")
             .ifEmpty(tr("Skills only", "Solo skills"))
+    }
+
+    /// The skills the token count adds up, or the project ones if there are no others.
+    private var loaded: [Inventory.Skill] { host.skills.isEmpty ? host.projectSkills : host.skills }
+
+    private var borrowed: [BorrowedSkills] { inventory.borrowedSkills(of: host) }
+
+    private var borrowedAgents: [Inventory.Agent] { inventory.borrowedAgents(of: host) }
+
+    /// Skills and agents this agent has without a copy of its own.
+    private var alsoReads: some View {
+        Card(padding: EdgeInsets(top: 12, leading: 8, bottom: 6, trailing: 8)) {
+            SectionTitle(tr("Also reads", "También lee"))
+            ForEach(borrowed) { group in
+                let count = "\(group.skills.count) skill\(group.skills.count == 1 ? "" : "s")"
+                let projects = Set(group.skills.map { $0.origin.replacingOccurrences(of: "project: ", with: "") }).sorted()
+                ResultRow(name: group.folder,
+                          detail: group.inProjects ? tr("In ", "En ") + projects.joined(separator: ", ")
+                              : tr("In every session", "En todas las sesiones"),
+                          trailing: count)
+                    .padding(8)
+                    .help(tr("Folder of ", "Carpeta de ") + tr.value(group.owner))
+            }
+            agentsRow(borrowedAgents.filter { !$0.isFromProject }, folder: "~/.claude/agents")
+            agentsRow(borrowedAgents.filter(\.isFromProject), folder: ".claude/agents")
+        }
+    }
+
+    @ViewBuilder
+    private func agentsRow(_ agents: [Inventory.Agent], folder: String) -> some View {
+        if !agents.isEmpty {
+            let projects = Set(agents.filter(\.isFromProject).map { String($0.source.dropFirst("project: ".count)) }).sorted()
+            ResultRow(name: folder,
+                      detail: projects.isEmpty ? tr("In every session", "En todas las sesiones")
+                          : tr("In ", "En ") + projects.joined(separator: ", "),
+                      trailing: agents.count == 1 ? tr("1 agent", "1 agente")
+                          : tr("\(agents.count) agents", "\(agents.count) agentes"))
+                .padding(8)
+                .help(agents.map(\.name).joined(separator: ", "))
+        }
     }
 
     private var heaviest: some View {
         Card(padding: EdgeInsets(top: 12, leading: 8, bottom: 6, trailing: 8)) {
             SectionTitle(title: tr("Heaviest skills", "Skills más pesadas")) {
-                Button(tr("Show all \(host.allSkills.count)", "Ver las \(host.allSkills.count)")) {
+                Button(tr("Show all", "Ver todas")) {
                     route = .skills(host.name)
                 }
                     .buttonStyle(.plain)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(Theme.accent)
             }
-            ForEach(host.allSkills.sorted { $0.tokens > $1.tokens }.prefix(3), id: \.key) { skill in
+            ForEach(loaded.sorted { $0.tokens > $1.tokens }.prefix(3), id: \.key) { skill in
                 RowButton { revealInFinder(skill.path) } label: {
                     HStack(spacing: 10) {
                         Text(skill.name).font(.system(size: 13, weight: .medium)).lineLimit(1)
                         Spacer()
                         Tag(text: tr.value(skill.origin))
-                        Text("\(skill.tokens)")
+                        Text("\(skill.tokens) tok")
                             .font(.system(size: 12, weight: .medium, design: .monospaced))
                             .foregroundStyle(Theme.mono)
-                            .frame(width: 44, alignment: .trailing)
+                            .frame(width: 56, alignment: .trailing)
                     }
                 }
+                .help(tr("Reveal in Finder", "Mostrar en Finder"))
             }
         }
-    }
-
-    private var servers: some View {
-        Card(padding: EdgeInsets(top: 12, leading: 8, bottom: 6, trailing: 8)) {
-            SectionTitle(tr("MCP servers", "Servidores MCP"))
-            ForEach(Array(inventory.mcp.enumerated()), id: \.offset) { _, server in
-                HStack(spacing: 10) {
-                    Circle().fill(Theme.accent).frame(width: 8, height: 8)
-                    Text(server.name).font(.system(size: 13, weight: .medium))
-                    + Text(serverDetail(server)).font(.system(size: 13)).foregroundColor(Theme.secondary)
-                    Spacer()
-                    Text(server.type ?? "")
-                        .font(.system(size: 11, weight: .medium, design: .monospaced))
-                        .foregroundStyle(Theme.secondary)
-                }
-                .lineLimit(1)
-                .padding(8)
-            }
-        }
-    }
-
-    /// Only the target's name and how many env vars, as the scanner promises.
-    private func serverDetail(_ server: Inventory.Mcp) -> String {
-        var parts: [String] = []
-        if let target = server.target, !target.isEmpty { parts.append(target) }
-        if let env = server.envVars, env > 0 { parts.append("\(env) env") }
-        return parts.isEmpty ? "" : " · " + parts.joined(separator: " · ")
-    }
-
-    private var hooksAndPlugins: some View {
-        Card(padding: EdgeInsets(top: 12, leading: 8, bottom: 14, trailing: 8)) {
-            SectionTitle(tr("Hooks and plugins", "Hooks y plugins"))
-            FlowLayout(spacing: 6) {
-                ForEach(hookCounts, id: \.event) { item in
-                    Chip(text: item.count > 1 ? "\(item.event) ×\(item.count)" : item.event)
-                }
-                ForEach(Array(inventory.plugins.enumerated()), id: \.offset) { _, plugin in
-                    let on = plugin.enabled.lowercased() != "no"
-                    Chip(text: on ? "\(plugin.name) \(plugin.version)" : "\(plugin.name) · \(tr("off", "desactivado"))",
-                         kind: on ? .accent : .muted)
-                }
-            }
-            .padding(.horizontal, 8)
-        }
-    }
-
-    private var hookCounts: [(event: String, count: Int)] {
-        Dictionary(grouping: inventory.hooks, by: \.event)
-            .map { (event: $0.key, count: $0.value.count) }
-            .sorted { $0.event < $1.event }
     }
 }
 
@@ -155,7 +174,7 @@ struct SkillsView: View {
 
     var body: some View {
         DetailHeader(title: "Skills",
-                     subtitle: "\(tr.value(host.name)) · \(host.allSkills.count) skills · \(tokenText(host.tokens)) tokens",
+                     subtitle: subtitle,
                      back: { route = .host(host.name) }) { EmptyView() }
         HStack(spacing: 8) {
             SearchField(text: $query, prompt: tr("Filter skills", "Filtrar skills"), focus: $searching)
@@ -176,41 +195,66 @@ struct SkillsView: View {
             .accessibilityLabel(tr("Sort by", "Ordenar por"))
         }
         let rows = visible
+        let groups = SkillGroup.groups(rows, tr)
         let maxTokens = max(host.allSkills.map(\.tokens).max() ?? 1, 1)
         ScrollView {
-            Card(padding: EdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8)) {
+            VStack(spacing: 10) {
                 if rows.isEmpty {
-                    Text(tr("No skills match.", "Ninguna skill coincide.")).font(.system(size: 13)).foregroundStyle(Theme.secondary).padding(8)
+                    Card {
+                        Text(tr("No skills match.", "Ninguna skill coincide."))
+                            .font(.system(size: 13)).foregroundStyle(Theme.secondary).padding(8)
+                    }
                 }
-                ForEach(rows, id: \.key) { skill in
-                    RowButton { revealInFinder(skill.path) } label: {
-                        VStack(spacing: 6) {
-                            HStack(spacing: 10) {
-                                Text(skill.name).font(.system(size: 13, weight: .medium)).lineLimit(1)
-                                Spacer()
-                                Tag(text: tr.value(skill.origin))
-                                Text("\(skill.tokens)")
-                                    .font(.system(size: 12, weight: .medium, design: .monospaced))
-                                    .foregroundStyle(Theme.mono)
-                                    .frame(width: 40, alignment: .trailing)
-                            }
-                            GeometryReader { geo in
-                                Capsule().fill(Theme.raised)
-                                    .overlay(alignment: .leading) {
-                                        Capsule().fill(Theme.accent.opacity(0.8))
-                                            .frame(width: geo.size.width * CGFloat(skill.tokens) / CGFloat(maxTokens))
-                                    }
-                            }
-                            .frame(height: 3)
+                ForEach(groups) { group in
+                    Card(padding: EdgeInsets(top: 12, leading: 8, bottom: 6, trailing: 8)) {
+                        GroupHeader(title: "\(group.title) · \(group.skills.count)", scope: group.scope,
+                                    file: group.folder, path: group.path)
+                        ForEach(group.skills, id: \.key) { skill in
+                            row(skill, showsOrigin: !group.isProject, maxTokens: maxTokens)
                         }
                     }
-                    .help(tr("Reveal in Finder", "Mostrar en Finder"))
                 }
             }
         }
         .scrollIndicators(.never)
-        PanelFooter(text: tr("Showing \(rows.count) of \(host.allSkills.count)",
-                             "Mostrando \(rows.count) de \(host.allSkills.count)"))
+        PanelFooter(text: rows.count == host.allSkills.count
+                    ? tr("Click a skill to see it in Finder", "Pulsa una skill para verla en Finder")
+                    : tr("Showing \(rows.count) of \(host.allSkills.count)",
+                         "Mostrando \(rows.count) de \(host.allSkills.count)"))
+    }
+
+    private var subtitle: String {
+        var parts = [tr.value(host.name)]
+        if !host.skills.isEmpty { parts.append(tr("\(host.skills.count) always on", "\(host.skills.count) siempre activas")) }
+        if !host.projectSkills.isEmpty {
+            parts.append(tr("\(host.projectSkills.count) in projects", "\(host.projectSkills.count) en proyectos"))
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private func row(_ skill: Inventory.Skill, showsOrigin: Bool, maxTokens: Int) -> some View {
+        RowButton { revealInFinder(skill.path) } label: {
+            VStack(spacing: 6) {
+                HStack(spacing: 10) {
+                    Text(skill.name).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                    Spacer()
+                    if showsOrigin { Tag(text: tr.value(skill.origin)) }
+                    Text("\(skill.tokens) tok")
+                        .font(.system(size: 12, weight: .medium, design: .monospaced))
+                        .foregroundStyle(Theme.mono)
+                        .frame(width: 56, alignment: .trailing)
+                }
+                GeometryReader { geo in
+                    Capsule().fill(Theme.raised)
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(Theme.accent.opacity(0.8))
+                                .frame(width: geo.size.width * CGFloat(skill.tokens) / CGFloat(maxTokens))
+                        }
+                }
+                .frame(height: 3)
+            }
+        }
+        .help(tr("Reveal in Finder", "Mostrar en Finder"))
     }
 
     private var visible: [Inventory.Skill] {
@@ -223,36 +267,99 @@ struct SkillsView: View {
     }
 }
 
-struct StatTile: View {
-    let value: String
-    let label: String
-    var accent = false
-    var color: Color? = nil
+/// Title of a group of a list: what it is, the file or folder it comes from and when it loads.
+struct GroupHeader: View {
+    let title: String
+    let scope: String
+    let file: String
+    let path: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(value).font(.system(size: 18, weight: .bold))
-                .foregroundStyle(color ?? (accent ? Theme.accent : Theme.text))
-            Text(label).font(.system(size: 12)).foregroundStyle(Theme.secondary).lineLimit(1)
+        SectionTitle(title: title) {
+            Text(file)
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(Theme.secondary)
+                .lineLimit(1).truncationMode(.middle)
+                .help(path)
         }
-        .padding(.horizontal, 12).padding(.vertical, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.cardBorder))
+        Text(scope).font(.system(size: 12)).foregroundStyle(Theme.secondary)
+            .padding(.horizontal, 8).padding(.bottom, 4)
     }
 }
 
-struct Chip: View {
-    enum Kind { case neutral, accent, muted }
-    let text: String
-    var kind: Kind = .neutral
+/// The skills of one folder, so the list says where each comes from and when it loads.
+struct SkillGroup: Identifiable {
+    let path: String
+    let title: String
+    let scope: String
+    /// Short form of `path`: from the home folder, or from the project.
+    let folder: String
+    let isProject: Bool
+    var skills: [Inventory.Skill]
+
+    var id: String { path }
+
+    /// Keeps the order of the skills; folders that load in every session go before the projects.
+    static func groups(_ skills: [Inventory.Skill], _ tr: Tr) -> [SkillGroup] {
+        var groups: [String: SkillGroup] = [:]
+        for skill in skills {
+            let path = skill.path.map { (($0 as NSString).deletingLastPathComponent as NSString).deletingLastPathComponent }
+                ?? skill.origin
+            groups[path, default: make(path, origin: skill.origin, tr)].skills.append(skill)
+        }
+        return groups.values.sorted {
+            if $0.isProject != $1.isProject { return $1.isProject }
+            if $0.skills.count != $1.skills.count { return $0.skills.count > $1.skills.count }
+            return $0.path < $1.path
+        }
+    }
+
+    private static func make(_ path: String, origin: String, _ tr: Tr) -> SkillGroup {
+        let always = tr("Loaded in every session", "Se cargan en todas las sesiones")
+        let short = (path as NSString).abbreviatingWithTildeInPath
+        if origin.hasPrefix("project: ") {
+            return SkillGroup(path: path, title: String(origin.dropFirst(9)),
+                              scope: tr("Only inside this project", "Solo dentro de este proyecto"),
+                              folder: (path as NSString).pathComponents.suffix(2).joined(separator: "/"),
+                              isProject: true, skills: [])
+        }
+        if origin.hasPrefix("plugin: ") {
+            return SkillGroup(path: path, title: "Plugin \(origin.dropFirst(8))", scope: always, folder: "",
+                              isProject: false, skills: [])
+        }
+        let builtIn = path.hasSuffix("/skills-cursor") || path.hasSuffix("/builtin/skills")
+        return SkillGroup(path: path, title: builtIn ? tr("Built-in", "Integradas") : tr("General", "Generales"),
+                          scope: always, folder: short, isProject: false, skills: [])
+    }
+}
+
+struct StatTile: View {
+    @Environment(\.tr) private var tr
+    let title: String
+    let value: String
+    var color: Color = Theme.text
+    var note: String? = nil
+    /// Extra items that only load inside a project, in a line of their own.
+    var inProjects = 0
 
     var body: some View {
-        Text(text)
-            .font(.system(size: 12))
-            .foregroundStyle(kind == .accent ? Theme.accent : kind == .muted ? Theme.secondary : Theme.text)
-            .padding(.horizontal, 9).padding(.vertical, 4)
-            .background(Capsule().fill(kind == .accent ? Theme.accentWell : Theme.raised).overlay(Capsule().strokeBorder(kind == .accent ? Color(hex: 0x24443A) : Theme.line)))
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title).font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.strong)
+                .padding(.bottom, 2)
+            Text(value).font(.system(size: 13, weight: .medium)).foregroundStyle(color)
+            if let note { Text(note).font(.system(size: 12)).foregroundStyle(Theme.secondary) }
+            if inProjects > 0 {
+                Text(tr("\(inProjects) in projects", "\(inProjects) en proyectos"))
+                    .font(.system(size: 12)).foregroundStyle(Theme.secondary)
+                    .help(tr("They only load inside their project", "Solo se cargan dentro de su proyecto"))
+            }
+        }
+        .lineLimit(1).minimumScaleFactor(0.85)
+        .padding(.horizontal, 10).padding(.vertical, 10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.cardBorder))
+        .accessibilityElement(children: .combine)
     }
 }
 

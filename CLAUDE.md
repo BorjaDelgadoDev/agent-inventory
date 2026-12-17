@@ -18,7 +18,7 @@ Dos piezas que solo se comunican por ficheros JSON:
     de escaneo, error y sin datos.
   - `OverviewView.swift`, `HostViews.swift` (detalle de un agente y lista de skills) y `HistoryViews.swift`
     (Duplicates y Changes): las pantallas.
-  - `ItemViews.swift`: listas de agentes y subagentes, comandos y plugins de Claude Code.
+  - `ItemViews.swift`: listas de agentes y subagentes, comandos, plugins, hooks, servidores MCP y herramientas CLI.
   - `Language.swift`: idioma de la interfaz (`Tr`) y menú de ajustes.
   - `AppIcon.swift`: el icono (dos agentes, una terminal y un inventario con cara), dibujado en código. Lo usan la
     cabecera del panel, el icono del bundle y la barra de menú, que solo muestra el inventario.
@@ -82,7 +82,7 @@ lanzar el binario con `AGENT_INVENTORY_SCRIPT` apuntando al del repo.
   falten hacen fallar la decodificación entera y la app se queda con los datos anteriores o sin datos, sin avisar.
 - El formato de los ids de `ids()` (`Skill · host · nombre`, etc.) es lo que se compara entre escaneos. Cambiarlo hace
   que el siguiente escaneo marque todo como quitado y añadido.
-- `last.json` guarda también `sources`: las carpetas de skills y los proyectos que ha leído el escáner, aunque
+- `last.json` guarda también `sources`: las carpetas de skills, los ficheros de `AGENT_MCP`, las carpetas de `AGENT_AGENTS` y los proyectos que ha leído el escáner, aunque
   estén vacíos. Lo que aparece en uno que no está ahí (skills, agentes, hooks y MCP de un proyecto recién
   abierto, por ejemplo) va a `found` en `changes.json`, no a `added`, y no genera notificación. Las skills de
   un plugin nuevo sí van a `added`.
@@ -92,7 +92,22 @@ lanzar el binario con `AGENT_INVENTORY_SCRIPT` apuntando al del repo.
 - `AGENT_SKILLS` en `inventory.py` dice qué carpetas de skills lee cada agente, en orden de prioridad, y qué
   hace si dos tienen el mismo nombre. Sale de la documentación de cada agente (diciembre de 2026); revísala si
   un agente cambia. Varios leen carpetas de otros (`~/.claude/skills`, `.agents/skills`). Las carpetas de
-  proyecto (`<Agente> · projects`) se agrupan bajo su agente en `Inventory.projectHost()`.
+  proyecto (`<Agente> · projects`) se agrupan bajo su agente en `Inventory.projectHost()`. La ficha de cada agente
+  enseña en "Also reads" lo que toma de carpetas ajenas (clave `reads`).
+  Grok Build carga además los agentes de `.claude/agents` (`CLAUDE_AGENTS_READERS`); su documentación no dice nada de
+  `CLAUDE.md`, comandos, plugins ni MCP de Claude Code.
+- `AGENT_AGENTS` dice de qué carpetas salen los agentes definidos para Grok Build (`Cursor`), Gemini CLI y OpenCode,
+  según su documentación (diciembre de 2026). OpenCode lee además subcarpetas y la clave `agents` de su JSON. Los de
+  Claude Code no llevan la clave `agent`, y sus ids no cambian. No se cuentan los que trae cada herramienta de serie.
+- `AGENT_MCP` dice de qué ficheros salen los MCP de los agentes que no son Claude Code. Sale de su documentación
+  (diciembre de 2026); la de Cursor es ahora la de Grok Build, con los mismos ficheros. OpenCode 2 los guarda en
+  `mcp.servers`, pero sigue cargando los que están directamente en `mcp` (comprobado con `opencode debug config`): se leen
+  los dos sitios. Los de Codex (TOML) no se leen.
+- Antigravity CLI (`agy`) sustituyó a Gemini CLI para las cuentas personales de Google en junio de 2026. Solo se añade a
+  las listas si existe `~/.gemini/antigravity-cli`, porque comparte `.agents` con otros y, sin él, sus agentes de
+  proyecto saldrían como suyos. Sus rutas salen de la documentación (diciembre de 2026); las de MCP, agentes de proyecto
+  y skills de serie (`builtin/skills`) están comprobadas con la versión 1.5.32. Su guía dice que la configuración del
+  agente elige cuáles de serie monta, así que su número y sus tokens son un máximo.
 - Qué agentes están instalados se decide antes de ejecutar ningún `--version`: algunas herramientas crean su
   carpeta (`~/.gemini`, `~/.codex`) al arrancar y parecerían instaladas por culpa del propio escaneo.
 
@@ -104,6 +119,10 @@ lanzar el binario con `AGENT_INVENTORY_SCRIPT` apuntando al del repo.
   - `AGENT_INVENTORY_PROJECTS` y `AGENT_INVENTORY_SCRIPT` no llegan. Para usarlas, lanza la app desde la terminal.
     Los proyectos no dependen de ella: el escáner también toma las carpetas que lista `projects` en
     `~/.claude.json` (sin worktrees ni la carpeta personal, que contarían skills dos veces).
+- Grok Build guarda sus skills en `~/.cursor`, la misma carpeta que Cursor. El escáner las deja bajo `Cursor` para no
+  cambiar los ids; el nombre que se ve en Overview lo decide `displayName(of:)` en `Model.swift` según la app instalada.
+- OpenCode y Grok Build pueden estar solo como app, sin comando en el `PATH`: se detectan por `APPS` y su versión sale
+  del `Info.plist`.
 - `inventory.json` contiene rutas locales, nombres de proyectos y descripciones de skills y agentes. No lo
   subas al repo ni lo pegues en issues o PRs.
 

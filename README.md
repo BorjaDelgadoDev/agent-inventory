@@ -7,12 +7,12 @@ A macOS menu bar app that shows what you have installed for your coding agents, 
 
 It scans your machine and lists:
 
-- **Skills** per agent (Claude Code, Cursor, Gemini CLI, OpenCode, Codex, Copilot, Junie), with an estimate of the tokens their descriptions use.
-- **Agents and subagents**, **slash commands** and **plugins** for Claude Code, including project-level ones.
-- **Hooks** and **MCP servers**.
+- **Skills** per agent (Claude Code, Cursor, Gemini CLI, Antigravity CLI, OpenCode, Codex, Copilot, Junie), with an estimate of the tokens their descriptions use.
+- **Agents and subagents** of Claude Code, Grok Build (or Cursor), Gemini CLI, Antigravity CLI and OpenCode, and **slash commands** and **plugins** of Claude Code, including project-level ones.
+- **Hooks** for Claude Code, and **MCP servers** for Claude Code, Grok Build (and Cursor, which uses the same files), Gemini CLI, Antigravity CLI and OpenCode, global and per project.
 - **Duplicated skills** (same name in several places, and whether the content differs).
 - **CLI tools** and apps found on the machine.
-- **Changes** since the previous scan, with a notification when something is added or removed. What a project or folder read for the first time holds is listed apart, since it was already there.
+- **Changes** since the previous scan, with a notification when something is added or removed. They are grouped by day, with the time of the scan that found them. What a project or folder read for the first time holds is listed apart, since it was already there.
 
 ## Install
 
@@ -28,7 +28,7 @@ The script builds the app on your Mac, copies it to `~/Applications` and opens i
 
 ## Usage
 
-Click the icon in the menu bar. The panel has **Overview**, **Duplicates** and **Changes**. Click an agent to see its heaviest skills, MCP servers, hooks and plugins, and the full list of its skills. In Claude Code, the lists of agents and subagents, commands and plugins open too, with a filter; click an item to read its description. For Claude Code, the token count is shown against the skill list budget set by `skillListingBudgetFraction`: amber from 80 %, red past it, when descriptions start being cut. Skills and duplicated copies open in Finder. **Duplicates** lists, for each installed agent, the skills it finds more than once by name, in every session or while working in a project, and what that agent does about it: use one copy and ignore the rest, load them all, or nobody knows (not in its docs). Folders linked to each other count as one copy. Below, the same skill kept for agents that never see each other's copy, which is normal. The app rescans every 30 minutes, or when you press **Scan**. The gear next to it sets the interface language: System, English or Español. Skill and agent descriptions are shown as written.
+Click the icon in the menu bar. The panel has **Overview**, **Duplicates** and **Changes**. Each agent shows the skills and MCP servers it loads in every session. Click one to see its skills, agents, MCP servers and tokens at the top, then its heaviest skills, MCP servers, hooks and plugins, and the full list of its skills, grouped by the folder they come from: the general ones load in every session, a project's only inside it. **Also reads** lists the skills and agents an agent takes from other agents' folders, such as `~/.claude/skills` or `.agents/skills`. In Claude Code, the lists of agents and subagents, commands and plugins open too, with a filter; click an item to read its description. The counters under the agents open the plugins, hooks, MCP servers and CLI tools. The search box in **Overview** finds all of them, and skills, by name. For Claude Code, the token count is shown against the skill list budget set by `skillListingBudgetFraction`: amber from 80 %, red past it, when descriptions start being cut. Skills and duplicated copies open in Finder. **Duplicates** lists the skills an installed agent finds more than once by name, in every session or while working in a project: first which copy each agent uses (one of them, all of them, or nobody knows because its docs do not say), then each skill with its copies. It warns when two agents use copies that differ. Folders linked to each other count as one copy. Below, the same skill kept for agents that never see each other's copy, which is normal. The app rescans every 30 minutes, or when you press **Scan**. The gear next to it sets the interface language: System, English or Español. Skill and agent descriptions are shown as written.
 
 ## Privacy
 
@@ -60,12 +60,12 @@ App de barra de menú para macOS que muestra qué tienes instalado en tus agente
 
 Escanea tu equipo y lista:
 
-- **Skills** de cada agente (Claude Code, Cursor, Gemini CLI, OpenCode, Codex, Copilot, Junie), con una estimación de los tokens que ocupan sus descripciones.
-- **Agentes y subagentes**, **slash commands** y **plugins** de Claude Code, también los de cada proyecto.
-- **Hooks** y **servidores MCP**.
+- **Skills** de cada agente (Claude Code, Cursor, Gemini CLI, Antigravity CLI, OpenCode, Codex, Copilot, Junie), con una estimación de los tokens que ocupan sus descripciones.
+- **Agentes y subagentes** de Claude Code, Grok Build (o Cursor), Gemini CLI, Antigravity CLI y OpenCode, y **slash commands** y **plugins** de Claude Code, también los de cada proyecto.
+- **Hooks** de Claude Code y **servidores MCP** de Claude Code, Grok Build (y Cursor, que usa los mismos ficheros), Gemini CLI, Antigravity CLI y OpenCode, generales y de cada proyecto.
 - **Skills duplicadas** (mismo nombre en varios sitios, y si el contenido difiere).
 - **Herramientas de línea de comandos** y apps que hay en el equipo.
-- **Cambios** desde el escaneo anterior, con una notificación cuando se añade o quita algo. Lo que contiene un proyecto o una carpeta que se lee por primera vez sale aparte, porque ya estaba ahí.
+- **Cambios** desde el escaneo anterior, con una notificación cuando se añade o quita algo. Se agrupan por día, con la hora del escaneo que los encontró. Lo que contiene un proyecto o una carpeta que se lee por primera vez sale aparte, porque ya estaba ahí.
 
 ## Instalación
 
@@ -81,7 +81,7 @@ El script compila la app en tu Mac, la copia a `~/Applications` y la abre. Para 
 
 ## Uso
 
-Pulsa el icono de la barra de menú. El panel tiene **Overview**, **Duplicates** y **Changes**. Pulsa un agente para ver sus skills más pesadas, sus servidores MCP, hooks y plugins, y la lista completa de sus skills. En Claude Code también se abren las listas de agentes y subagentes, comandos y plugins, con filtro; pulsa un elemento para leer su descripción. En Claude Code, los tokens se comparan con el presupuesto de la lista de skills que fija `skillListingBudgetFraction`: ámbar desde el 80 % y rojo al superarlo, cuando las descripciones empiezan a recortarse. Las skills y las copias duplicadas se abren en Finder. **Duplicates** muestra, para cada agente instalado, las skills que encuentra más de una vez con el mismo nombre, en todas las sesiones o al trabajar en un proyecto, y qué hace ese agente: usar una copia e ignorar el resto, cargarlas todas o no se sabe (su documentación no lo dice). Las carpetas enlazadas entre sí cuentan como una sola copia. Debajo, la misma skill en agentes que nunca ven la copia del otro, que es lo normal. La app se reescanea cada 30 minutos o al pulsar **Scan**. El engranaje de al lado cambia el idioma de la interfaz: Sistema, English o Español. Las descripciones de skills y agentes se muestran tal como están escritas.
+Pulsa el icono de la barra de menú. El panel tiene **Overview**, **Duplicates** y **Changes**. Cada agente muestra las skills y los MCP que carga en todas las sesiones. Pulsa uno para ver arriba sus skills, agentes, MCP y tokens, y debajo sus skills más pesadas, sus servidores MCP, hooks y plugins, y la lista completa de sus skills, agrupadas por la carpeta de la que vienen: las generales se cargan en todas las sesiones y las de un proyecto, solo dentro de él. **Also reads** muestra las skills y los agentes que un agente toma de carpetas de otros, como `~/.claude/skills` o `.agents/skills`. En Claude Code también se abren las listas de agentes y subagentes, comandos y plugins, con filtro; pulsa un elemento para leer su descripción. Los contadores bajo los agentes abren los plugins, hooks, servidores MCP y herramientas CLI. El buscador de **Overview** los encuentra todos por su nombre, y también las skills. En Claude Code, los tokens se comparan con el presupuesto de la lista de skills que fija `skillListingBudgetFraction`: ámbar desde el 80 % y rojo al superarlo, cuando las descripciones empiezan a recortarse. Las skills y las copias duplicadas se abren en Finder. **Duplicates** muestra las skills que un agente instalado encuentra más de una vez con el mismo nombre, en todas las sesiones o al trabajar en un proyecto: primero qué copia usa cada agente (una, todas o no se sabe, porque su documentación no lo dice) y después cada skill con sus copias. Avisa si dos agentes usan copias distintas entre sí. Las carpetas enlazadas entre sí cuentan como una sola copia. Debajo, la misma skill en agentes que nunca ven la copia del otro, que es lo normal. La app se reescanea cada 30 minutos o al pulsar **Scan**. El engranaje de al lado cambia el idioma de la interfaz: Sistema, English o Español. Las descripciones de skills y agentes se muestran tal como están escritas.
 
 ## Privacidad
 

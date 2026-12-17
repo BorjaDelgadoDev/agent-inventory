@@ -32,7 +32,7 @@ enum Theme {
         return share >= 1 ? danger : share >= 0.8 ? warning : accent
     }
 
-    static let panelWidth: CGFloat = 400
+    static let panelWidth: CGFloat = 520
     static let panelHeight: CGFloat = 580
 }
 
@@ -84,6 +84,7 @@ extension SectionTitle where Trailing == EmptyView {
 
 /// A full-width row that lights up under the pointer.
 struct RowButton<Label: View>: View {
+    var verticalPadding: CGFloat = 8
     let action: () -> Void
     @ViewBuilder let label: Label
     @State private var hovering = false
@@ -93,7 +94,7 @@ struct RowButton<Label: View>: View {
             label
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
-                .padding(8)
+                .padding(.horizontal, 8).padding(.vertical, verticalPadding)
                 .background(hovering ? Theme.hover : .clear, in: RoundedRectangle(cornerRadius: 10))
         }
         .buttonStyle(.plain)
@@ -143,6 +144,8 @@ struct HostTile: View {
         case "Claude Code": return ("CC", Color(hex: 0xD97757), Color(hex: 0x1A1208))
         case "Codex": return ("Cx", Color(hex: 0xE8EAF0), dark)
         case "Cursor": return ("Cu", Color(hex: 0x3B5BDB), .white)
+        case "Grok Build": return ("GB", Color(hex: 0x3B5BDB), .white)
+        case "Antigravity CLI": return ("AG", Color(hex: 0x0F8A7E), .white)
         case "Gemini CLI": return ("Ge", Color(hex: 0x1F6FD6), .white)
         case "OpenCode": return ("OC", Color(hex: 0x7048D6), .white)
         case "GitHub Copilot": return ("GH", Color(hex: 0x3A3D4A), .white)

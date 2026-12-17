@@ -8,7 +8,7 @@ struct OverviewView: View {
     @FocusState private var searching: Bool
 
     var body: some View {
-        SearchField(text: $query, prompt: tr("Filter skills, agents, MCP…", "Filtrar skills, agentes, MCP…"),
+        SearchField(text: $query, prompt: tr("Search skills, agents, MCP, tools…", "Buscar skills, agentes, MCP, herramientas…"),
                     focus: $searching)
         ScrollView {
             VStack(spacing: 10) {
@@ -17,7 +17,7 @@ struct OverviewView: View {
                     agents
                     glance
                 } else {
-                    SearchResults(inventory: inventory, query: query, route: $route)
+                    SearchResults(inventory: inventory, query: query)
                 }
             }
         }
@@ -26,31 +26,44 @@ struct OverviewView: View {
 
     // MARK: Sections
 
+    @ViewBuilder
+    private func tokenChip(_ host: Host) -> some View {
+        let tokens = inventory.sessionTokens(of: host)
+        if tokens > 0 {
+            let budget = host.isClaudeCode ? inventory.skillBudget : nil
+            // No unit next to a budget: with it, the name of the agent would not fit in one line.
+            Text(budget.map { "\(tokenText(tokens))/\(tokenText($0))" }
+                 ?? "\(tokenText(tokens)) tok")
+                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .foregroundStyle(budget.map { Theme.budget(tokens, of: $0) } ?? Theme.mono)
+                .padding(.horizontal, 7).padding(.vertical, 1)
+                .background(Theme.background, in: RoundedRectangle(cornerRadius: 6))
+                .fixedSize()
+                .help(budget == nil
+                      ? tr("Estimated tokens of the skill descriptions loaded in every session",
+                           "Tokens estimados de las descripciones de skills que se cargan en cada sesión")
+                      : tr("Estimated tokens of the skill descriptions loaded in every session, out of the budget for them",
+                           "Tokens estimados de las descripciones de skills que se cargan en cada sesión, sobre su presupuesto"))
+        }
+    }
+
     private var agents: some View {
         Card {
             SectionTitle(tr("Installed agents", "Agentes instalados"))
-            ForEach(inventory.hosts) { host in
-                RowButton { route = .host(host.name) } label: {
+            ForEach(inventory.agentHosts) { host in
+                RowButton(verticalPadding: 5) { route = .host(host.name) } label: {
                     HStack(spacing: 12) {
-                        HostTile(name: host.name)
+                        HostTile(name: host.name, size: 34)
                         VStack(alignment: .leading, spacing: 3) {
                             HStack(spacing: 5) {
-                                Text(tr.value(host.name)).font(.system(size: 14, weight: .semibold))
+                                Text(tr.value(host.name)).font(.system(size: 14, weight: .semibold)).lineLimit(1)
                                 if let version = host.version {
                                     Text("v\(version)").font(.system(size: 12)).foregroundStyle(Theme.secondary)
                                 }
+                                Spacer(minLength: 8)
+                                tokenChip(host)
                             }
-                            Text(summary(of: host)).font(.system(size: 12)).foregroundStyle(Theme.secondary)
-                        }
-                        Spacer(minLength: 8)
-                        if host.tokens > 0 {
-                            let budget = host.isClaudeCode ? inventory.skillBudget : nil
-                            Text(budget.map { "\(tokenText(host.tokens))/\(tokenText($0)) tok" }
-                                 ?? "\(tokenText(host.tokens)) tok")
-                                .font(.system(size: 11, weight: .medium, design: .monospaced))
-                                .foregroundStyle(budget.map { Theme.budget(host.tokens, of: $0) } ?? Theme.mono)
-                                .padding(.horizontal, 7).padding(.vertical, 3)
-                                .background(Theme.background, in: RoundedRectangle(cornerRadius: 6))
+                            Text(summary(of: host)).font(.system(size: 12)).foregroundStyle(Theme.secondary).lineLimit(1)
                         }
                         Image(systemName: "chevron.right")
                             .font(.system(size: 11, weight: .semibold))
@@ -58,37 +71,27 @@ struct OverviewView: View {
                     }
                 }
             }
-            if inventory.hosts.isEmpty {
+            if inventory.agentHosts.isEmpty {
                 Text(tr("No coding agents found.", "No se encontraron agentes de código."))
                     .font(.system(size: 13)).foregroundStyle(Theme.secondary).padding(8)
             }
         }
     }
 
+    /// What is not tied to one agent, in one line that wraps if it has to. Each opens its list.
     private var glance: some View {
-        Card(padding: EdgeInsets(top: 12, leading: 8, bottom: 14, trailing: 8)) {
-            SectionTitle(tr("At a glance", "De un vistazo"))
-            HStack(alignment: .top, spacing: 8) {
-                stat("\(inventory.plugins.count)", "Plugins")
-                stat("\(inventory.hooks.count)", "Hooks")
-                stat("\(inventory.mcp.count)", "MCP")
-                stat("\(inventory.installedToolCount)", tr("CLI tools", "Herramientas CLI"), of: inventory.tools.count)
-            }
-            .padding(.horizontal, 8)
+        FlowLayout(spacing: 6) {
+            countButton(inventory.plugins.count, inventory.plugins.count == 1 ? "Plugin" : "Plugins", .items(.plugins))
+            countButton(inventory.hooks.count, inventory.hooks.count == 1 ? "Hook" : "Hooks", .items(.hooks))
+            countButton(inventory.mcp.count, "MCP", .items(.mcp))
+            countButton(inventory.installedToolCount, tr("CLI tools", "herramientas CLI"),
+                        .items(.tools))
         }
+        .padding(.horizontal, 2)
     }
 
-    private func stat(_ value: String, _ label: String, of total: Int? = nil) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .firstTextBaseline, spacing: 0) {
-                Text(value).font(.system(size: 18, weight: .bold))
-                if let total {
-                    Text("/\(total)").font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.secondary)
-                }
-            }
-            Text(label).font(.system(size: 12)).foregroundStyle(Theme.secondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+    private func countButton(_ count: Int, _ label: String, _ target: Route) -> some View {
+        CountButton(count: count, label: label) { route = target }
     }
 
     /// What needs a look: duplicates and the latest change. Shown above everything else.
@@ -96,7 +99,7 @@ struct OverviewView: View {
         Card {
             SectionTitle(tr("Needs a look", "Para revisar"))
             ForEach(attention, id: \.text) { item in
-                RowButton { route = .tab(item.tab) } label: {
+                RowButton(verticalPadding: 5) { route = .tab(item.tab) } label: {
                     HStack(spacing: 12) {
                         Circle().fill(item.color).frame(width: 8, height: 8).padding(.horizontal, 4)
                         Text(item.text).font(.system(size: 13))
@@ -117,34 +120,61 @@ struct OverviewView: View {
         if clashing > 0 {
             items.append((tr("\(clashing) duplicated skill\(clashing == 1 ? "" : "s")",
                              "\(clashing) skill\(clashing == 1 ? "" : "s") duplicada\(clashing == 1 ? "" : "s")"),
-                          inventory.clashes.map { " · " + Inventory.clashPlaces($0, tr) } ?? "",
+                          inventory.shownClashes.map { " · " + Inventory.clashPlaces($0, tr) } ?? "",
                           Theme.warning, .duplicates))
         }
-        // Only recent changes need a look; older ones stay in the Changes tab.
-        if let change = inventory.changes.first, !(change.added.isEmpty && change.removed.isEmpty),
-           let date = Inventory.parse(change.when), Date().timeIntervalSince(date) < 7 * 24 * 3600 {
-            items.append((tr("\(change.added.count) added, \(change.removed.count) removed",
-                             "\(change.added.count) añadidos, \(change.removed.count) quitados"),
-                          " · \(changeTitle(change.when, tr))", Theme.accent, .changes))
+        // The last day with changes, if recent; older ones stay in the Changes tab.
+        if let day = inventory.changeDays.first(where: \.hasChanges),
+           let date = day.date, Date().timeIntervalSince(date) < 7 * 24 * 3600 {
+            items.append((day.summary(tr), " · \(day.title(tr))", Theme.accent, .changes))
         }
         return items.map { (text: $0.0, detail: $0.1, color: $0.2, tab: $0.3) }
     }
 
+    /// What the agent loads in every session, the same for all so the rows compare. Skills read from another
+    /// agent's folder say whose they are; what belongs to projects is in the detail.
     private func summary(of host: Host) -> String {
-        var parts: [String] = []
-        let own = host.skills.count - host.builtInCount
-        if own > 0 { parts.append("\(own) skill\(own == 1 ? "" : "s")") }
-        if host.builtInCount > 0 { parts.append(tr("\(host.builtInCount) built-in", "\(host.builtInCount) integradas")) }
-        if !host.isClaudeCode, !host.projectSkills.isEmpty {
-            parts.append(tr("\(host.projectSkills.count) in projects", "\(host.projectSkills.count) en proyectos"))
+        let borrowed = inventory.borrowedSkills(of: host).filter { !$0.inProjects }
+        let borrowedCount = borrowed.reduce(0) { $0 + $1.skills.count }
+        let owners = Set(borrowed.map(\.owner))
+        let owner = owners.count > 1 ? tr("others", "otros") : owners.first?.replacingOccurrences(of: "Shared folder ", with: "") ?? ""
+        let own = host.skills.count
+        let skills: String
+        if borrowedCount == 0 {
+            skills = "\(own) skill\(own == 1 ? "" : "s")"
+        } else if own == 0 {
+            skills = "\(borrowedCount) skill\(borrowedCount == 1 ? "" : "s") " + tr("from \(owner)", "de \(owner)")
+        } else {
+            skills = "\(own) skill\(own == 1 ? "" : "s") + \(borrowedCount) " + tr("from \(owner)", "de \(owner)")
         }
-        if host.isClaudeCode {
-            if !inventory.agents.isEmpty {
-                parts.append(tr("\(inventory.agents.count) agents", "\(inventory.agents.count) agentes"))
+        let servers = inventory.mcp(of: host.name).filter { ($0.project ?? "").isEmpty }.count
+        return "\(skills) · \(servers) MCP"
+    }
+}
+
+/// A number and what it counts, as a capsule that opens the list. With nothing to list it does nothing.
+struct CountButton: View {
+    let count: Int
+    let label: String
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Text("\(count)").fontWeight(.semibold).foregroundStyle(count > 0 ? Theme.text : Theme.secondary)
+                Text(label).foregroundStyle(Theme.secondary)
             }
-            if !inventory.mcp.isEmpty { parts.append("\(inventory.mcp.count) MCP") }
+            .font(.system(size: 12))
+            .padding(.horizontal, 10)
+            .frame(height: 28)
+            .background(Capsule().fill(hovering && count > 0 ? Theme.hover : Theme.card)
+                .overlay(Capsule().strokeBorder(Theme.cardBorder)))
+            .contentShape(Capsule())
         }
-        return parts.isEmpty ? tr("No skills", "Sin skills") : parts.joined(separator: " · ")
+        .buttonStyle(.plain)
+        .disabled(count == 0)
+        .onHover { hovering = $0 }
     }
 }
 
@@ -196,16 +226,24 @@ struct SearchResults: View {
     @Environment(\.tr) private var tr
     let inventory: Inventory
     let query: String
-    @Binding var route: Route
+    @State private var showAll = false
+    @State private var open: Set<String> = []
+
+    private static let firstSkills = 30
 
     var body: some View {
+        let agentFiles = Set(inventory.agentHosts.flatMap(\.allSkills).filter { matches($0.name) }.map(\.realPath))
         let skills = inventory.hosts.flatMap { host in
-            host.allSkills.filter(matches).map { (id: "\(host.name)|\($0.key)", host: host.name, skill: $0) }
+            host.allSkills.filter { matches($0.name) }
+                // Projects often link .claude/skills and .agents/skills: the same file is listed once.
+                .filter { !host.isSharedFolder || !agentFiles.contains($0.realPath) }
+                .map { (id: "\(host.name)|\($0.key)", host: host.name, skill: $0) }
         }
-        let agents = inventory.agents.filter { matches($0.name) }
-        let servers = inventory.mcp.filter { matches($0.name) }
+        let groups = ItemKind.allCases
+            .map { kind in (kind: kind, items: inventory.items(kind, tr).filter { matches($0.name) }) }
+            .filter { !$0.items.isEmpty }
 
-        if skills.isEmpty && agents.isEmpty && servers.isEmpty {
+        if skills.isEmpty && groups.isEmpty {
             EmptyState(symbol: "magnifyingglass", title: tr("No matches", "Sin resultados"),
                        message: tr("Nothing installed is called “\(query)”.",
                                    "No hay nada instalado que se llame «\(query)»."))
@@ -214,34 +252,39 @@ struct SearchResults: View {
         if !skills.isEmpty {
             Card {
                 SectionTitle("Skills · \(skills.count)")
-                ForEach(skills.prefix(30), id: \.id) { item in
+                ForEach(showAll ? skills : Array(skills.prefix(Self.firstSkills)), id: \.id) { item in
                     RowButton { revealInFinder(item.skill.path) } label: {
-                        ResultRow(name: item.skill.name, detail: "\(item.host) · \(tr.value(item.skill.origin))",
-                                  trailing: tokenText(item.skill.tokens))
+                        ResultRow(name: item.skill.name, detail: place(of: item.skill, in: item.host),
+                                  trailing: "\(tokenText(item.skill.tokens)) tok")
+                    }
+                    .help(tr("Reveal in Finder", "Mostrar en Finder"))
+                }
+                if !showAll, skills.count > Self.firstSkills {
+                    RowButton { showAll = true } label: {
+                        Text(tr("Show \(skills.count - Self.firstSkills) more", "Ver \(skills.count - Self.firstSkills) más"))
+                            .font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.accent)
                     }
                 }
             }
+            .onChange(of: query) { _ in showAll = false }
         }
-        if !agents.isEmpty {
+        ForEach(groups, id: \.kind) { group in
             Card {
-                SectionTitle(tr("Agents · \(agents.count)", "Agentes · \(agents.count)"))
-                ForEach(Array(agents.enumerated()), id: \.offset) { _, agent in
-                    ResultRow(name: agent.name, detail: tr.value(agent.source), trailing: tr.value(agent.model))
-                        .padding(8)
-                }
-            }
-        }
-        if !servers.isEmpty {
-            Card {
-                SectionTitle(tr("MCP servers · \(servers.count)", "Servidores MCP · \(servers.count)"))
-                ForEach(Array(servers.enumerated()), id: \.offset) { _, server in
-                    ResultRow(name: server.name, detail: server.target ?? "", trailing: server.type ?? "").padding(8)
+                SectionTitle("\(group.kind.title(tr)) · \(group.items.count)")
+                ForEach(group.items) { item in
+                    let key = "\(group.kind)|\(item.id)"
+                    ItemRow(item: item, expanded: open.contains(key)) { open.formSymmetricDifference([key]) }
                 }
             }
         }
     }
 
-    private func matches(_ skill: Inventory.Skill) -> Bool { matches(skill.name) }
+    /// Short enough for one line: ".agents · my-project", not "Shared folder ~/.agents · project: my-project".
+    private func place(of skill: Inventory.Skill, in host: String) -> String {
+        let origin = skill.origin.hasPrefix("project: ") ? String(skill.origin.dropFirst(9)) : tr.value(skill.origin)
+        return "\(host == "Shared folder ~/.agents" ? ".agents" : host) · \(origin)"
+    }
+
     private func matches(_ name: String) -> Bool {
         name.localizedCaseInsensitiveContains(query.trimmingCharacters(in: .whitespaces))
     }
