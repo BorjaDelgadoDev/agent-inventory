@@ -1,36 +1,35 @@
 # Agent Inventory
 
-App de barra de menú para macOS que muestra qué hay instalado para cada agente de código: skills, agentes, comandos,
-plugins, hooks, servidores MCP, herramientas CLI, skills duplicadas y cambios desde el escaneo anterior.
+A macOS menu bar app that shows what is installed for each coding agent: skills, agents, commands, plugins, hooks, MCP
+servers, CLI tools, duplicated skills and changes since the previous scan.
 
-## Arquitectura
+## Architecture
 
-Dos piezas que solo se comunican por ficheros JSON:
+Two pieces that only talk through JSON files:
 
-- `inventory.py`: el escáner. Lee las carpetas de configuración y escribe `inventory.json`, `last.json` (ids del último
-  escaneo) y `changes.json` (últimos 30 cambios).
-- `app/`: paquete SwiftPM (SwiftUI `MenuBarExtra`, macOS 13+). Ejecuta `python3 -I inventory.py --out <dir>` al
-  arrancar, cada 30 minutos y al pulsar Scan, y lee el resultado.
-  - `App.swift`: escena de la barra de menú.
-  - `Store.swift`: lanza el escáner, carga el JSON y notifica cambios.
-  - `Model.swift`: el subconjunto de `inventory.json` que usa la app.
-  - `ContentView.swift`: estructura del panel (cabecera, pestañas Overview, Duplicates y Changes, pie) y estados
-    de escaneo, error y sin datos.
-  - `OverviewView.swift`, `HostViews.swift` (detalle de un agente y lista de skills) y `HistoryViews.swift`
-    (Duplicates y Changes): las pantallas.
-  - `ItemViews.swift`: listas de agentes y subagentes, comandos, plugins, hooks, servidores MCP y herramientas CLI.
-  - `Language.swift`: idioma de la interfaz (`Tr`) y menú de ajustes.
-  - `AppIcon.swift`: el icono (dos agentes, una terminal y un inventario con cara), dibujado en código. Lo usan la
-    cabecera del panel, el icono del bundle y la barra de menú, que solo muestra el inventario.
-  - `Theme.swift`: colores y componentes comunes. `Host` (en `Model.swift`) agrupa las carpetas de skills por
-    agente.
-- `scripts/build-app.sh`: compila, monta `build/Agent Inventory.app`, copia `inventory.py` dentro, genera
-  `AppIcon.icns` (compila `scripts/make-icon.swift` junto con `AppIcon.swift` y `Theme.swift`) y el `Info.plist` (ahí
-  está la versión), y firma ad hoc.
+- `inventory.py`: the scanner. It reads the configuration folders and writes `inventory.json`, `last.json` (ids of the
+  last scan) and `changes.json` (last 30 changes).
+- `app/`: a SwiftPM package (SwiftUI `MenuBarExtra`, macOS 13+). It runs `python3 -I inventory.py --out <dir>` on
+  launch, every 30 minutes and when Scan is pressed, and reads the result.
+  - `App.swift`: the menu bar scene.
+  - `Store.swift`: runs the scanner, loads the JSON and notifies about changes.
+  - `Model.swift`: the subset of `inventory.json` the app uses.
+  - `ContentView.swift`: the panel's structure (header, Overview, Duplicates and Changes tabs, footer) and the
+    scanning, error and no data states.
+  - `OverviewView.swift`, `HostViews.swift` (an agent's detail and skill list) and `HistoryViews.swift` (Duplicates
+    and Changes): the screens.
+  - `ItemViews.swift`: lists of agents and subagents, commands, plugins, hooks, MCP servers and CLI tools.
+  - `Language.swift`: interface language (`Tr`) and settings menu.
+  - `AppIcon.swift`: the icon (two agents, a terminal and an inventory with a face), drawn in code. The panel header,
+    the bundle icon and the menu bar use it; the menu bar shows only the inventory.
+  - `Theme.swift`: shared colours and components. `Host` (in `Model.swift`) groups skill folders by agent.
+- `scripts/build-app.sh`: compiles, assembles `build/Agent Inventory.app`, copies `inventory.py` into it, generates
+  `AppIcon.icns` (compiling `scripts/make-icon.swift` with `AppIcon.swift` and `Theme.swift`) and `Info.plist` (which
+  holds the version), and signs ad hoc.
 
-La app guarda sus datos en `~/Library/Application Support/AgentInventory/`.
+The app keeps its data in `~/Library/Application Support/AgentInventory/`.
 
-## Comandos
+## Commands
 
 ```bash
 ./scripts/install.sh
@@ -52,89 +51,86 @@ swift build --package-path app
 /usr/bin/python3 -I inventory.py --out build/scan
 ```
 
-Sin `--out`, el escáner escribe junto al script (esos ficheros están en `.gitignore`).
+Without `--out`, the scanner writes next to the script (those files are in `.gitignore`).
 
-`install.sh` compila, copia la app a `~/Applications` y la abre. `tests/test_scanner.py` ejecuta el escáner contra un
-`HOME` falso y comprueba que no se escriben secretos: una fuente nueva de datos lleva su caso ahí. El CI
-(`.github/workflows/ci.yml`) pasa los tests, compila e instala en cada PR. No hay linter.
+`install.sh` compiles, copies the app to `~/Applications` and opens it. `tests/test_scanner.py` runs the scanner against
+a fake `HOME` and checks that no secrets are written: a new data source needs its case there. CI
+(`.github/workflows/ci.yml`) runs the tests, compiles and installs on every PR. There is no linter.
 
-Los PR van directos a `main`, sin `develop`, y se fusionan con squash.
+PRs go straight to `main`, there is no `develop`, and are squash merged.
 
-La app usa el `inventory.py` copiado en el bundle: tras tocar el script hay que volver a ejecutar `build-app.sh`, o
-lanzar el binario con `AGENT_INVENTORY_SCRIPT` apuntando al del repo.
+The app uses the copy of `inventory.py` inside the bundle: after changing the script, run `build-app.sh` again or start
+the binary with `AGENT_INVENTORY_SCRIPT` pointing to the one in the repo.
 
-## Reglas del escáner
+## Scanner rules
 
-- **Solo lectura.** Lo único que ejecuta es `<herramienta> --version` sobre la lista fija `TOOLS`. Solo escribe en la
-  carpeta de salida.
-- **No guardar secretos.** De los servidores MCP solo nombre, tipo, destino (nombre del binario o host) y número de
-  variables de entorno; nunca argumentos ni valores. De `settings.json` solo los nombres de las variables. De los hooks
-  nunca el comando, solo su hash. Las URL pasan por `safe_url()` y los comandos por `program_name()`. El README
-  promete esto.
-- **Solo biblioteca estándar, en un único fichero.** Se ejecuta con `-I`, así que no puede importar módulos de su
-  carpeta ni paquetes instalados por el usuario.
-- **Compatible con Python 3.9**, el que trae macOS en `/usr/bin/python3`.
-- **Tolerante a fallos.** Una carpeta que no existe o un JSON roto no deben abortar el escaneo.
+- **Read-only.** The only thing it runs is `<tool> --version`, on the fixed `TOOLS` list. It only writes to the output
+  folder.
+- **Store no secrets.** For MCP servers, only the name, type, target (program name or host) and number of environment
+  variables; never arguments or values. From `settings.json`, only the names of the variables. For hooks, never the
+  command, only its hash. URLs go through `safe_url()` and commands through `program_name()`. The README promises this.
+- **Standard library only, in a single file.** It runs with `-I`, so it cannot import modules from its folder or
+  packages the user installed.
+- **Compatible with Python 3.9**, the one macOS ships in `/usr/bin/python3`.
+- **Fault tolerant.** A missing folder or a broken JSON file must not abort the scan.
 
-## Contrato entre escáner y app
+## Contract between scanner and app
 
-- Si cambia una clave que lee `Model.swift`, cambia las dos piezas en el mismo commit. Los campos no opcionales que
-  falten hacen fallar la decodificación entera y la app se queda con los datos anteriores o sin datos, sin avisar.
-- El formato de los ids de `ids()` (`Skill · host · nombre`, etc.) es lo que se compara entre escaneos. Cambiarlo hace
-  que el siguiente escaneo marque todo como quitado y añadido.
-- `last.json` guarda también `sources`: las carpetas de skills, los ficheros de `AGENT_MCP`, las carpetas de `AGENT_AGENTS` y los proyectos que ha leído el escáner, aunque
-  estén vacíos. Lo que aparece en uno que no está ahí (skills, agentes, hooks y MCP de un proyecto recién
-  abierto, por ejemplo) va a `found` en `changes.json`, no a `added`, y no genera notificación. Las skills de
-  un plugin nuevo sí van a `added`.
+- If a key that `Model.swift` reads changes, change both pieces in the same commit. A missing non-optional field makes
+  the whole decoding fail: the app keeps the previous data, or none, and shows an error.
+- The format of the ids from `ids()` (`Skill · host · name`, etc.) is what gets compared between scans. Changing it
+  makes the next scan report everything as removed and added, unless saved ids are converted when they are read, as
+  `english_id()` does with the Spanish words of the first versions.
+- `last.json` also keeps `sources`: the skill folders, the `AGENT_MCP` files, the `AGENT_AGENTS` folders and the projects
+  the scanner has read, even if empty. What shows up in one that is not there (skills, agents, hooks and MCP servers of a
+  project just opened, for example) goes to `found` in `changes.json`, not to `added`, and does not notify. The skills
+  of a new plugin do go to `added`.
 
-## Cosas que no se ven a simple vista
+## Things that are not obvious
 
-- `AGENT_SKILLS` en `inventory.py` dice qué carpetas de skills lee cada agente, en orden de prioridad, y qué
-  hace si dos tienen el mismo nombre. Sale de la documentación de cada agente (diciembre de 2026); revísala si
-  un agente cambia. Varios leen carpetas de otros (`~/.claude/skills`, `.agents/skills`). Las carpetas de
-  proyecto (`<Agente> · projects`) se agrupan bajo su agente en `Inventory.projectHost()`. La ficha de cada agente
-  enseña en "Also reads" lo que toma de carpetas ajenas (clave `reads`).
-  Grok Build carga además los agentes de `.claude/agents` (`CLAUDE_AGENTS_READERS`); su documentación no dice nada de
-  `CLAUDE.md`, comandos, plugins ni MCP de Claude Code.
-- `AGENT_AGENTS` dice de qué carpetas salen los agentes definidos para Grok Build (`Cursor`), Gemini CLI y OpenCode,
-  según su documentación (diciembre de 2026). OpenCode lee además subcarpetas y la clave `agents` de su JSON. Los de
-  Claude Code no llevan la clave `agent`, y sus ids no cambian. No se cuentan los que trae cada herramienta de serie.
-- `AGENT_MCP` dice de qué ficheros salen los MCP de los agentes que no son Claude Code. Sale de su documentación
-  (diciembre de 2026); la de Cursor es ahora la de Grok Build, con los mismos ficheros. OpenCode 2 los guarda en
-  `mcp.servers`, pero sigue cargando los que están directamente en `mcp` (comprobado con `opencode debug config`): se leen
-  los dos sitios. Los de Codex (TOML) no se leen.
-- Antigravity CLI (`agy`) sustituyó a Gemini CLI para las cuentas personales de Google en junio de 2026. Solo se añade a
-  las listas si existe `~/.gemini/antigravity-cli`, porque comparte `.agents` con otros y, sin él, sus agentes de
-  proyecto saldrían como suyos. Sus rutas salen de la documentación (diciembre de 2026); las de MCP, agentes de proyecto
-  y skills de serie (`builtin/skills`) están comprobadas con la versión 1.5.32. Su guía dice que la configuración del
-  agente elige cuáles de serie monta, así que su número y sus tokens son un máximo.
-- Qué agentes están instalados se decide antes de ejecutar ningún `--version`: algunas herramientas crean su
-  carpeta (`~/.gemini`, `~/.codex`) al arrancar y parecerían instaladas por culpa del propio escaneo.
+- `AGENT_SKILLS` in `inventory.py` says which skill folders each agent reads, in priority order, and what it does if two
+  hold the same name. It comes from each agent's docs (December 2026); review it if an agent changes. Several read other
+  agents' folders (`~/.claude/skills`, `.agents/skills`). Project folders (`<Agent> · projects`) are grouped under their
+  agent in `Inventory.projectHost()`. Each agent's detail shows in "Also reads" what it takes from other folders (key
+  `reads`). Grok Build also loads the agents in `.claude/agents` (`CLAUDE_AGENTS_READERS`); its docs say nothing about
+  `CLAUDE.md`, commands, plugins or MCP servers of Claude Code.
+- `AGENT_AGENTS` says which folders hold the agents defined for Grok Build (`Cursor`), Gemini CLI and OpenCode, from their
+  docs (December 2026). OpenCode also reads subfolders and the `agents` key of its JSON. Claude Code's carry no `agent`
+  key, and their ids do not change. The ones each tool ships with are not counted.
+- `AGENT_MCP` says which files hold the MCP servers of the agents other than Claude Code. It comes from their docs
+  (December 2026); Cursor's are now Grok Build's, with the same files. OpenCode 2 keeps them in `mcp.servers` but still
+  loads the ones right under `mcp` (checked with `opencode debug config`): both places are read. Codex's (TOML) are not
+  read.
+- Antigravity CLI (`agy`) replaced Gemini CLI for personal Google accounts in June 2026. It is only added to the lists if
+  `~/.gemini/antigravity-cli` exists, because it shares `.agents` with others and, without that folder, a project's
+  agents would be listed as its own. Its paths come from the docs (December 2026); the ones for MCP servers, project
+  agents and built-in skills (`builtin/skills`) were checked with version 1.5.32. Its guide says the agent's
+  configuration chooses which built-in skills it mounts, so their count and tokens are a maximum.
+- Which agents are installed is decided before running any `--version`: some tools create their folder (`~/.gemini`,
+  `~/.codex`) on launch and would look installed because of the scan itself.
+- An app opened from Finder, the Dock or as a login item does not inherit the terminal's environment (`open` run from the
+  terminal does, according to `man open`):
+  - `PATH` is the system minimum. That is why the scanner also searches `INSTALL_DIRS` (Homebrew, `~/.local/bin`, the
+    Android SDK…). A tool installed in another folder (with `nvm`, for example) does not appear in the app until its
+    folder is added there.
+  - `AGENT_INVENTORY_PROJECTS` and `AGENT_INVENTORY_SCRIPT` do not arrive. To use them, start the app from the terminal.
+    Projects do not depend on it: the scanner also takes the folders listed under `projects` in `~/.claude.json` (without
+    worktrees or the home folder, which would count skills twice).
+- Grok Build keeps its skills in `~/.cursor`, the same folder as Cursor. The scanner files them under `Cursor` so the ids
+  do not change; `displayName(of:)` in `Model.swift` decides the name shown in Overview from the installed app.
+- OpenCode and Grok Build may be installed only as an app, with no command in `PATH`: they are detected through `APPS` and
+  their version comes from `Info.plist`.
+- `inventory.json` holds local paths, project names and descriptions of skills and agents. Do not commit it or paste it in
+  issues or PRs.
 
-- Una app abierta desde Finder, el Dock o como ítem de inicio no hereda el entorno de la terminal (`open` lanzado
-  desde la terminal sí lo hereda, según `man open`):
-  - `PATH` es el mínimo del sistema. Por eso el escáner busca además en `INSTALL_DIRS` (Homebrew, `~/.local/bin`,
-    SDK de Android…). Una herramienta instalada en otra carpeta (por ejemplo, con `nvm`) no aparece en la app hasta
-    añadir su carpeta ahí.
-  - `AGENT_INVENTORY_PROJECTS` y `AGENT_INVENTORY_SCRIPT` no llegan. Para usarlas, lanza la app desde la terminal.
-    Los proyectos no dependen de ella: el escáner también toma las carpetas que lista `projects` en
-    `~/.claude.json` (sin worktrees ni la carpeta personal, que contarían skills dos veces).
-- Grok Build guarda sus skills en `~/.cursor`, la misma carpeta que Cursor. El escáner las deja bajo `Cursor` para no
-  cambiar los ids; el nombre que se ve en Overview lo decide `displayName(of:)` en `Model.swift` según la app instalada.
-- OpenCode y Grok Build pueden estar solo como app, sin comando en el `PATH`: se detectan por `APPS` y su versión sale
-  del `Info.plist`.
-- `inventory.json` contiene rutas locales, nombres de proyectos y descripciones de skills y agentes. No lo
-  subas al repo ni lo pegues en issues o PRs.
+## Docs and texts
 
-## Documentación y textos
-
-- Un solo `README.md` con los dos idiomas en bloques `<details>` (inglés abierto, español plegado); se actualizan a la
-  vez. El About del repo va en inglés.
-- Las imágenes del README (`docs/images/`) muestran datos inventados, en inglés (`-en`) y en español (`-es`). Nunca
-  uses capturas de un equipo real: enseñan nombres de proyectos.
-- La salida del escáner va en inglés. La excepción son los valores `usuario` y `hereda` que genera `inventory.py`;
-  `usuario` forma parte de los ids, así que cambiarlo tiene el efecto descrito arriba. La app los traduce solo al
-  mostrarlos, con `Tr.value()`.
-- La interfaz está en inglés y en español: cada texto visible va como par `tr("English", "Español")`, con
-  `@Environment(\.tr)` en las vistas y `Tr.current` fuera de ellas. Un texto nuevo sin su par se queda en inglés
-  aunque el usuario elija español. Las descripciones y los nombres no se traducen.
+- A single `README.md` with both languages in `<details>` blocks (English open, Spanish folded); update them together. The
+  repo's About is in English.
+- The README images (`docs/images/`) show invented data, in English (`-en`) and Spanish (`-es`). Never use screenshots of
+  a real machine: they show project names.
+- Code, comments, commits, this file and the scanner's output are in English. The app translates the scanner's fixed values
+  (`user`, `inherit`…) only when showing them, with `Tr.value()`.
+- The interface is in English and Spanish: each visible text is a `tr("English", "Español")` pair, with
+  `@Environment(\.tr)` in views and `Tr.current` outside them. A new text without its pair stays in English even if the
+  user picks Spanish. Descriptions and names are not translated.
