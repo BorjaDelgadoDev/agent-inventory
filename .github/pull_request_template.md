@@ -6,7 +6,7 @@
 
 ## Test plan
 
-- [ ] `python3 -m unittest discover -s tests`
+- [ ] `/usr/bin/python3 -m unittest discover -s tests`
 - [ ] `./scripts/build-app.sh`
 
 ## Risk

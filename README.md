@@ -94,7 +94,7 @@ Also:
 | GitHub Copilot | ✅ | – | – | – |
 | Junie | ✅ | – | – | – |
 
-A dash means Agent Inventory does not read it, not that the agent lacks it. Is yours missing? [Open an issue](https://github.com/BorjaDelgadoDev/agent-inventory/issues).
+A dash means Agent Inventory does not read it, not that the agent lacks it. Antigravity CLI only shows up once you have run it. Is yours missing? [Open an issue](https://github.com/BorjaDelgadoDev/agent-inventory/issues).
 
 ## Privacy
 
@@ -163,7 +163,7 @@ python3 inventory.py --out some/folder
 Issues and pull requests are welcome, against `main`. Two good places to start: support for another agent, or fixing a path that an agent has changed. Both live in the tables at the top of [`inventory.py`](inventory.py). [CONTRIBUTING.md](CONTRIBUTING.md) explains how to set up the project and what a pull request needs.
 
 ```bash
-python3 -m unittest discover -s tests
+/usr/bin/python3 -m unittest discover -s tests
 ```
 
 If Agent Inventory showed you something you didn't know you had installed, a ⭐ helps other people find it.
@@ -259,7 +259,7 @@ Además:
 | GitHub Copilot | ✅ | – | – | – |
 | Junie | ✅ | – | – | – |
 
-Un guion significa que Agent Inventory no lo lee, no que el agente no lo tenga. ¿Falta el tuyo? [Abre un issue](https://github.com/BorjaDelgadoDev/agent-inventory/issues).
+Un guion significa que Agent Inventory no lo lee, no que el agente no lo tenga. Antigravity CLI solo aparece una vez que lo has ejecutado. ¿Falta el tuyo? [Abre un issue](https://github.com/BorjaDelgadoDev/agent-inventory/issues).
 
 ## Privacidad
 
@@ -328,7 +328,7 @@ python3 inventory.py --out carpeta
 Los issues y los pull requests son bienvenidos, contra `main`. Dos buenos puntos de partida: añadir otro agente o corregir una ruta que un agente haya cambiado. Ambos están en las tablas del principio de [`inventory.py`](inventory.py). [CONTRIBUTING.md](CONTRIBUTING.md) explica, en inglés, cómo preparar el proyecto y qué necesita un pull request.
 
 ```bash
-python3 -m unittest discover -s tests
+/usr/bin/python3 -m unittest discover -s tests
 ```
 
 Si Agent Inventory te ha enseñado algo que no sabías que tenías instalado, una ⭐ ayuda a que otros lo encuentren.
