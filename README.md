@@ -1,22 +1,28 @@
-# Agent Inventory
+<p align="center">
+  <img src="docs/images/hero.jpg" width="100%" alt="Agent Inventory: a macOS menu bar panel that lists the skills, MCP servers and tokens of Claude Code, Grok Build, Gemini CLI, Codex and OpenCode">
+</p>
+
+<p align="center">
+  <a href="https://github.com/BorjaDelgadoDev/agent-inventory/actions/workflows/ci.yml"><img src="https://github.com/BorjaDelgadoDev/agent-inventory/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <img src="https://img.shields.io/badge/macOS-13%2B-1A1C24" alt="macOS 13 or later">
+  <img src="https://img.shields.io/badge/dependencies-0-5EE6B0" alt="No third-party dependencies">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-7048D6" alt="MIT license"></a>
+</p>
 
 <details open>
 <summary><b>🇬🇧 English</b></summary>
 
-A macOS menu bar app that shows what you have installed for your coding agents, so you always know what you have.
+## Do you know what your coding agents are loading?
 
-It scans your machine and lists:
+You add a skill here, a plugin there, an MCP server for that one project. Months later you use several agents, each with its own folders, and some read each other's. Then the questions start:
 
-- **Skills** per agent (Claude Code, Cursor, Gemini CLI, Antigravity CLI, OpenCode, Codex, Copilot, Junie), with an estimate of the tokens their descriptions use.
-- **Agents and subagents** of Claude Code, Grok Build (or Cursor), Gemini CLI, Antigravity CLI and OpenCode, and **slash commands** and **plugins** of Claude Code, including project-level ones.
-- **Hooks** for Claude Code, and **MCP servers** for Claude Code, Grok Build (and Cursor, which uses the same files), Gemini CLI, Antigravity CLI and OpenCode, global and per project.
-- **Duplicated skills** (same name in several places, and whether the content differs).
-- **CLI tools** and apps found on the machine.
-- **Changes** since the previous scan, with a notification when something is added or removed. They are grouped by day, with the time of the scan that found them. What a project or folder read for the first time holds is listed apart, since it was already there.
+- Which skills does **Claude Code** load in every session, and how many tokens do they take?
+- There are two copies of `code-review`. **Which one does each agent use?**
+- What did that plugin add, and when?
+
+**Agent Inventory** answers them from your menu bar. It scans your Mac every 30 minutes, only reads, and sends nothing anywhere.
 
 ## Install
-
-Requires macOS 13+, Xcode command line tools and Python 3.
 
 ```bash
 git clone https://github.com/BorjaDelgadoDev/agent-inventory
@@ -24,52 +30,164 @@ cd agent-inventory
 ./scripts/install.sh
 ```
 
-The script builds the app on your Mac, copies it to `~/Applications` and opens it. To update, run `git pull` and the script again. The app is signed ad hoc, not notarized by Apple, which is why it is built locally.
+You need macOS 13 or later, the Xcode command line tools (`xcode-select --install`) and Python 3. The script builds the app on your Mac, copies it to `~/Applications` and opens it.
 
-## Usage
+To update, run `git pull` and the script again.
 
-Click the icon in the menu bar. The panel has **Overview**, **Duplicates** and **Changes**. Each agent shows the skills and MCP servers it loads in every session. Click one to see its skills, agents, MCP servers and tokens at the top, then its heaviest skills, MCP servers, hooks and plugins, and the full list of its skills, grouped by the folder they come from: the general ones load in every session, a project's only inside it. **Also reads** lists the skills and agents an agent takes from other agents' folders, such as `~/.claude/skills` or `.agents/skills`. In Claude Code, the lists of agents and subagents, commands and plugins open too, with a filter; click an item to read its description. The counters under the agents open the plugins, hooks, MCP servers and CLI tools. The search box in **Overview** finds all of them, and skills, by name. For Claude Code, the token count is shown against the skill list budget set by `skillListingBudgetFraction`: amber from 80 %, red past it, when descriptions start being cut. Skills and duplicated copies open in Finder. **Duplicates** lists the skills an installed agent finds more than once by name, in every session or while working in a project: first which copy each agent uses (one of them, all of them, or nobody knows because its docs do not say), then each skill with its copies. It warns when two agents use copies that differ. Folders linked to each other count as one copy. Below, the same skill kept for agents that never see each other's copy, which is normal. The app rescans every 30 minutes, or when you press **Scan**. The gear next to it sets the interface language: System, English or Español. Skill and agent descriptions are shown as written.
+## What you get
+
+<table>
+<tr>
+<td width="50%" valign="middle">
+
+### See what fills your context
+
+Every agent shows the skills and MCP servers it loads in each session, with an estimate of the tokens its skill descriptions use.
+
+For Claude Code you also see them against its skill list budget: amber from 80 %, red once you go past it and descriptions start being cut.
+
+</td>
+<td width="50%"><img src="docs/images/agent-en.png" alt="Claude Code detail: skills, agents, MCP servers, tokens against the budget and heaviest skills"></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/images/duplicates-en.png" alt="Duplicates tab: which copy of a repeated skill each agent uses in a project"></td>
+<td width="50%" valign="middle">
+
+### Find out which copy wins
+
+When a skill exists twice, each agent follows its own rules: one uses your global copy, another the project's, another loads both.
+
+**Duplicates** tells you which copy each agent uses and warns you when two agents use copies that differ.
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Notice every change
+
+Each scan is compared with the previous one. You get a notification when something is added or removed, and a timeline of the last 30 changes.
+
+</td>
+<td width="50%"><img src="docs/images/changes-en.png" alt="Changes tab: skills, plugins and MCP servers added or removed, grouped by day"></td>
+</tr>
+</table>
+
+Also:
+
+- **Search everything** by name: skills, agents, commands, plugins, hooks, MCP servers and CLI tools.
+- **Also reads** shows what an agent takes from other agents' folders, such as `~/.claude/skills` or `.agents/skills`.
+- **Global and per project**: what loads in every session is kept apart from what only loads inside a project.
+- **One click to Finder** for any skill or duplicated copy.
+- **English and Spanish** interface.
+
+## Supported agents
+
+| Agent | Skills | Agents | MCP servers | Hooks, commands and plugins |
+| --- | :-: | :-: | :-: | :-: |
+| Claude Code | ✅ | ✅ | ✅ | ✅ |
+| Grok Build / Cursor | ✅ | ✅ | ✅ | – |
+| Gemini CLI | ✅ | ✅ | ✅ | – |
+| Antigravity CLI | ✅ | ✅ | ✅ | – |
+| OpenCode | ✅ | ✅ | ✅ | – |
+| Codex | ✅ | – | – | – |
+| GitHub Copilot | ✅ | – | – | – |
+| Junie | ✅ | – | – | – |
+
+A dash means Agent Inventory does not read it, not that the agent lacks it. Is yours missing? [Open an issue](https://github.com/BorjaDelgadoDev/agent-inventory/issues).
 
 ## Privacy
 
-Everything runs locally and read-only. The scanner only runs `<tool> --version` on a fixed list of tools. For MCP servers it never stores arguments or environment values, only the server name, type, target (program name or host) and how many variables it has. Hook commands are not stored, only a fingerprint to detect changes, and credentials are removed from URLs. Data is saved in `~/Library/Application Support/AgentInventory/`.
+Agent configuration is full of tokens and private paths, so the scanner is strict:
+
+- **Local.** The app and its scanner make no network requests. No account, no telemetry.
+- **Read-only.** It never changes your configuration. The only commands it runs are `<tool> --version`, on a fixed list of tools.
+- **No secrets stored.** For MCP servers it keeps the name, type, program or host and the number of variables, never arguments or values. Hook commands are reduced to a fingerprint, and credentials are removed from URLs. The [tests](tests/test_scanner.py) check this.
+- **Easy to audit.** The scanner is [one Python file](inventory.py) that only uses the standard library.
+
+Results stay in `~/Library/Application Support/AgentInventory/`. They include local paths and project names, so don't paste them in public.
+
+## FAQ
+
+<details>
+<summary><b>Why is there no download?</b></summary>
+
+The app is not notarized by Apple, so macOS would block a downloaded copy. Building it on your Mac avoids that.
+
+</details>
+
+<details>
+<summary><b>How exact are the token counts?</b></summary>
+
+They are an estimate: about 4 characters per token, over the name and description of each skill. They help you compare and find the heaviest ones. The budget is the share of the context window set by `skillListingBudgetFraction` (1 % by default).
+
+</details>
+
+<details>
+<summary><b>One of my projects is missing</b></summary>
+
+The scanner looks inside `~/AndroidStudioProjects`, `~/IdeaProjects`, `~/Projects`, `~/dev`, `~/code` and `~/src`, and in every folder where you have opened Claude Code. For other places, use `AGENT_INVENTORY_PROJECTS` (see below).
+
+</details>
+
+<details>
+<summary><b>How do I uninstall it?</b></summary>
+
+Quit it from the panel, then delete `~/Applications/Agent Inventory.app` and `~/Library/Application Support/AgentInventory`.
+
+</details>
 
 ## Configuration
 
-- `AGENT_INVENTORY_PROJECTS`: `:`-separated folders whose subfolders are your projects (default: `~/AndroidStudioProjects`, `~/IdeaProjects`, `~/Projects`, `~/dev`, `~/code`, `~/src`). Every folder Claude Code has been opened in, as listed in `~/.claude.json`, is scanned too, wherever it is.
-- `AGENT_INVENTORY_SCRIPT`: use another scanner script instead of the bundled one.
+Optional environment variables:
 
-An app opened from Finder does not see the variables set in your shell; start it from the terminal to use them. CLI tools are looked up in your `PATH` and in the usual install folders (Homebrew, `~/.local/bin`, Cargo, Go, the Android SDK and a few more).
+| Variable | What it does |
+| --- | --- |
+| `AGENT_INVENTORY_PROJECTS` | Folders, separated by `:`, whose subfolders are your projects. Replaces the default list. |
+| `AGENT_INVENTORY_SCRIPT` | Uses another scanner script instead of the bundled one. |
 
-You can also run the scanner alone: `python3 inventory.py --out some/folder` writes `inventory.json`.
+An app opened from Finder does not see the variables of your shell. To use them, quit it and start it from the terminal:
+
+```bash
+AGENT_INVENTORY_PROJECTS="$HOME/work" "$HOME/Applications/Agent Inventory.app/Contents/MacOS/AgentInventory"
+```
+
+You can also use the scanner without the app. This writes `inventory.json` to the folder you choose:
+
+```bash
+python3 inventory.py --out some/folder
+```
 
 ## Contributing
 
-Open a pull request against `main`. To run the tests: `python3 -m unittest discover -s tests`.
+Issues and pull requests are welcome, against `main`. Two good places to start: support for another agent, or fixing a path that an agent has changed. Both live in the tables at the top of [`inventory.py`](inventory.py).
+
+```bash
+python3 -m unittest discover -s tests
+```
+
+If Agent Inventory showed you something you didn't know you had installed, a ⭐ helps other people find it.
 
 ## License
 
-MIT
+[MIT](LICENSE)
 
 </details>
 
 <details>
 <summary><b>🇪🇸 Español</b></summary>
 
-App de barra de menú para macOS que muestra qué tienes instalado en tus agentes de código, para que siempre sepas lo que tienes.
+## ¿Sabes qué están cargando tus agentes de código?
 
-Escanea tu equipo y lista:
+Añades una skill aquí, un plugin allá, un servidor MCP para aquel proyecto. Meses después usas varios agentes, cada uno con sus carpetas, y algunos leen las de otros. Y empiezan las preguntas:
 
-- **Skills** de cada agente (Claude Code, Cursor, Gemini CLI, Antigravity CLI, OpenCode, Codex, Copilot, Junie), con una estimación de los tokens que ocupan sus descripciones.
-- **Agentes y subagentes** de Claude Code, Grok Build (o Cursor), Gemini CLI, Antigravity CLI y OpenCode, y **slash commands** y **plugins** de Claude Code, también los de cada proyecto.
-- **Hooks** de Claude Code y **servidores MCP** de Claude Code, Grok Build (y Cursor, que usa los mismos ficheros), Gemini CLI, Antigravity CLI y OpenCode, generales y de cada proyecto.
-- **Skills duplicadas** (mismo nombre en varios sitios, y si el contenido difiere).
-- **Herramientas de línea de comandos** y apps que hay en el equipo.
-- **Cambios** desde el escaneo anterior, con una notificación cuando se añade o quita algo. Se agrupan por día, con la hora del escaneo que los encontró. Lo que contiene un proyecto o una carpeta que se lee por primera vez sale aparte, porque ya estaba ahí.
+- ¿Qué skills carga **Claude Code** en cada sesión y cuántos tokens ocupan?
+- Hay dos copias de `code-review`. **¿Cuál usa cada agente?**
+- ¿Qué añadió aquel plugin, y cuándo?
+
+**Agent Inventory** las responde desde la barra de menú. Escanea tu Mac cada 30 minutos, solo lee y no envía nada a ningún sitio.
 
 ## Instalación
-
-Necesita macOS 13+, las herramientas de línea de comandos de Xcode y Python 3.
 
 ```bash
 git clone https://github.com/BorjaDelgadoDev/agent-inventory
@@ -77,31 +195,146 @@ cd agent-inventory
 ./scripts/install.sh
 ```
 
-El script compila la app en tu Mac, la copia a `~/Applications` y la abre. Para actualizar, ejecuta `git pull` y de nuevo el script. La app va firmada ad hoc, sin certificar por Apple, por eso se compila en local.
+Necesitas macOS 13 o posterior, las herramientas de línea de comandos de Xcode (`xcode-select --install`) y Python 3. El script compila la app en tu Mac, la copia a `~/Applications` y la abre.
 
-## Uso
+Para actualizar, ejecuta `git pull` y de nuevo el script.
 
-Pulsa el icono de la barra de menú. El panel tiene **Overview**, **Duplicates** y **Changes**. Cada agente muestra las skills y los MCP que carga en todas las sesiones. Pulsa uno para ver arriba sus skills, agentes, MCP y tokens, y debajo sus skills más pesadas, sus servidores MCP, hooks y plugins, y la lista completa de sus skills, agrupadas por la carpeta de la que vienen: las generales se cargan en todas las sesiones y las de un proyecto, solo dentro de él. **Also reads** muestra las skills y los agentes que un agente toma de carpetas de otros, como `~/.claude/skills` o `.agents/skills`. En Claude Code también se abren las listas de agentes y subagentes, comandos y plugins, con filtro; pulsa un elemento para leer su descripción. Los contadores bajo los agentes abren los plugins, hooks, servidores MCP y herramientas CLI. El buscador de **Overview** los encuentra todos por su nombre, y también las skills. En Claude Code, los tokens se comparan con el presupuesto de la lista de skills que fija `skillListingBudgetFraction`: ámbar desde el 80 % y rojo al superarlo, cuando las descripciones empiezan a recortarse. Las skills y las copias duplicadas se abren en Finder. **Duplicates** muestra las skills que un agente instalado encuentra más de una vez con el mismo nombre, en todas las sesiones o al trabajar en un proyecto: primero qué copia usa cada agente (una, todas o no se sabe, porque su documentación no lo dice) y después cada skill con sus copias. Avisa si dos agentes usan copias distintas entre sí. Las carpetas enlazadas entre sí cuentan como una sola copia. Debajo, la misma skill en agentes que nunca ven la copia del otro, que es lo normal. La app se reescanea cada 30 minutos o al pulsar **Scan**. El engranaje de al lado cambia el idioma de la interfaz: Sistema, English o Español. Las descripciones de skills y agentes se muestran tal como están escritas.
+## Qué te da
+
+<table>
+<tr>
+<td width="50%" valign="middle">
+
+### Mira qué llena tu contexto
+
+Cada agente muestra las skills y los servidores MCP que carga en cada sesión, con una estimación de los tokens que ocupan las descripciones de sus skills.
+
+En Claude Code los ves además frente al presupuesto de su lista de skills: ámbar desde el 80 % y rojo al superarlo, cuando las descripciones empiezan a recortarse.
+
+</td>
+<td width="50%"><img src="docs/images/agent-es.png" alt="Detalle de Claude Code: skills, agentes, servidores MCP, tokens frente al presupuesto y skills más pesadas"></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/images/duplicates-es.png" alt="Pestaña Duplicadas: qué copia de una skill repetida usa cada agente en un proyecto"></td>
+<td width="50%" valign="middle">
+
+### Descubre qué copia gana
+
+Cuando una skill existe dos veces, cada agente sigue sus propias reglas: uno usa tu copia general, otro la del proyecto y otro carga las dos.
+
+**Duplicadas** te dice qué copia usa cada agente y te avisa si dos agentes usan copias distintas entre sí.
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Entérate de cada cambio
+
+Cada escaneo se compara con el anterior. Recibes una notificación cuando se añade o se quita algo, y tienes una cronología de los últimos 30 cambios.
+
+</td>
+<td width="50%"><img src="docs/images/changes-es.png" alt="Pestaña Cambios: skills, plugins y servidores MCP añadidos o quitados, agrupados por día"></td>
+</tr>
+</table>
+
+Además:
+
+- **Busca en todo** por nombre: skills, agentes, comandos, plugins, hooks, servidores MCP y herramientas CLI.
+- **También lee** muestra lo que un agente toma de carpetas de otros, como `~/.claude/skills` o `.agents/skills`.
+- **General y por proyecto**: lo que se carga en todas las sesiones va separado de lo que solo se carga dentro de un proyecto.
+- **A un clic de Finder** cualquier skill o copia duplicada.
+- Interfaz en **español e inglés**.
+
+## Agentes compatibles
+
+| Agente | Skills | Agentes | Servidores MCP | Hooks, comandos y plugins |
+| --- | :-: | :-: | :-: | :-: |
+| Claude Code | ✅ | ✅ | ✅ | ✅ |
+| Grok Build / Cursor | ✅ | ✅ | ✅ | – |
+| Gemini CLI | ✅ | ✅ | ✅ | – |
+| Antigravity CLI | ✅ | ✅ | ✅ | – |
+| OpenCode | ✅ | ✅ | ✅ | – |
+| Codex | ✅ | – | – | – |
+| GitHub Copilot | ✅ | – | – | – |
+| Junie | ✅ | – | – | – |
+
+Un guion significa que Agent Inventory no lo lee, no que el agente no lo tenga. ¿Falta el tuyo? [Abre un issue](https://github.com/BorjaDelgadoDev/agent-inventory/issues).
 
 ## Privacidad
 
-Todo se ejecuta en local y en modo solo lectura. El escáner solo ejecuta `<herramienta> --version` sobre una lista fija. De los servidores MCP no guarda argumentos ni valores de variables de entorno, solo el nombre, el tipo, el destino (nombre del programa o host) y cuántas variables tiene. No guarda los comandos de los hooks, solo una huella para detectar cambios, y quita las credenciales de las URL. Los datos se guardan en `~/Library/Application Support/AgentInventory/`.
+La configuración de los agentes está llena de tokens y rutas privadas, así que el escáner es estricto:
+
+- **Local.** La app y su escáner no hacen peticiones de red. Sin cuenta y sin telemetría.
+- **Solo lectura.** Nunca cambia tu configuración. Lo único que ejecuta es `<herramienta> --version`, sobre una lista fija de herramientas.
+- **No guarda secretos.** De los servidores MCP guarda el nombre, el tipo, el programa o host y el número de variables, nunca argumentos ni valores. Los comandos de los hooks se reducen a una huella, y las credenciales se quitan de las URL. Los [tests](tests/test_scanner.py) lo comprueban.
+- **Fácil de auditar.** El escáner es [un solo fichero de Python](inventory.py) que solo usa la biblioteca estándar.
+
+Los resultados se quedan en `~/Library/Application Support/AgentInventory/`. Incluyen rutas locales y nombres de proyectos, así que no los pegues en sitios públicos.
+
+## Preguntas frecuentes
+
+<details>
+<summary><b>¿Por qué no hay una descarga?</b></summary>
+
+La app no está certificada por Apple, así que macOS bloquearía una copia descargada. Compilarla en tu Mac lo evita.
+
+</details>
+
+<details>
+<summary><b>¿Son exactos los tokens?</b></summary>
+
+Son una estimación: unos 4 caracteres por token, sobre el nombre y la descripción de cada skill. Sirven para comparar y encontrar las más pesadas. El presupuesto es la parte de la ventana de contexto que fija `skillListingBudgetFraction` (1 % por defecto).
+
+</details>
+
+<details>
+<summary><b>Falta uno de mis proyectos</b></summary>
+
+El escáner mira dentro de `~/AndroidStudioProjects`, `~/IdeaProjects`, `~/Projects`, `~/dev`, `~/code` y `~/src`, y en todas las carpetas en las que has abierto Claude Code. Para otros sitios, usa `AGENT_INVENTORY_PROJECTS` (más abajo).
+
+</details>
+
+<details>
+<summary><b>¿Cómo la desinstalo?</b></summary>
+
+Ciérrala desde el panel y borra `~/Applications/Agent Inventory.app` y `~/Library/Application Support/AgentInventory`.
+
+</details>
 
 ## Configuración
 
-- `AGENT_INVENTORY_PROJECTS`: carpetas separadas por `:` cuyas subcarpetas son tus proyectos (por defecto `~/AndroidStudioProjects`, `~/IdeaProjects`, `~/Projects`, `~/dev`, `~/code`, `~/src`). También se escanean todas las carpetas en las que se ha abierto Claude Code, según `~/.claude.json`, estén donde estén.
-- `AGENT_INVENTORY_SCRIPT`: usa otro script de escaneo en lugar del incluido.
+Variables de entorno opcionales:
 
-Una app abierta desde Finder no ve las variables definidas en tu terminal; para usarlas, ábrela desde la terminal. Las herramientas de línea de comandos se buscan en tu `PATH` y en las carpetas de instalación habituales (Homebrew, `~/.local/bin`, Cargo, Go, el SDK de Android y algunas más).
+| Variable | Qué hace |
+| --- | --- |
+| `AGENT_INVENTORY_PROJECTS` | Carpetas separadas por `:` cuyas subcarpetas son tus proyectos. Sustituye a la lista por defecto. |
+| `AGENT_INVENTORY_SCRIPT` | Usa otro script de escaneo en lugar del incluido. |
 
-También puedes ejecutar el escáner solo: `python3 inventory.py --out carpeta` genera `inventory.json`.
+Una app abierta desde Finder no ve las variables de tu terminal. Para usarlas, ciérrala y ábrela desde allí:
+
+```bash
+AGENT_INVENTORY_PROJECTS="$HOME/work" "$HOME/Applications/Agent Inventory.app/Contents/MacOS/AgentInventory"
+```
+
+También puedes usar el escáner sin la app. Esto escribe `inventory.json` en la carpeta que elijas:
+
+```bash
+python3 inventory.py --out carpeta
+```
 
 ## Contribuir
 
-Abre un pull request contra `main`. Para pasar los tests: `python3 -m unittest discover -s tests`.
+Los issues y los pull requests son bienvenidos, contra `main`. Dos buenos puntos de partida: añadir otro agente o corregir una ruta que un agente haya cambiado. Ambos están en las tablas del principio de [`inventory.py`](inventory.py).
+
+```bash
+python3 -m unittest discover -s tests
+```
+
+Si Agent Inventory te ha enseñado algo que no sabías que tenías instalado, una ⭐ ayuda a que otros lo encuentren.
 
 ## Licencia
 
-MIT
+[MIT](LICENSE)
 
 </details>

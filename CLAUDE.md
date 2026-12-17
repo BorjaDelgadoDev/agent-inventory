@@ -129,7 +129,9 @@ lanzar el binario con `AGENT_INVENTORY_SCRIPT` apuntando al del repo.
 ## Documentación y textos
 
 - Un solo `README.md` con los dos idiomas en bloques `<details>` (inglés abierto, español plegado); se actualizan a la
-  vez. Es una excepción a la regla global de dos ficheros. El About del repo va en inglés.
+  vez. El About del repo va en inglés.
+- Las imágenes del README (`docs/images/`) muestran datos inventados, en inglés (`-en`) y en español (`-es`). Nunca
+  uses capturas de un equipo real: enseñan nombres de proyectos.
 - La salida del escáner va en inglés. La excepción son los valores `usuario` y `hereda` que genera `inventory.py`;
   `usuario` forma parte de los ids, así que cambiarlo tiene el efecto descrito arriba. La app los traduce solo al
   mostrarlos, con `Tr.value()`.
