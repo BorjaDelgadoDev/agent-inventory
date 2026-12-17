@@ -52,6 +52,11 @@ Most of it is data at the top of `inventory.py`:
 - `AGENT_SKILLS`: the folders it reads, in priority order, and what it does with two skills of the same name.
 - `AGENT_MCP` and `AGENT_AGENTS`: its MCP server files and agent folders.
 
+And a few places outside the data tables:
+
+- `TOOLS` and `APPS`: so its command or app is detected and its version is shown.
+- The README table, in English and Spanish, and the agent list in `.github/ISSUE_TEMPLATE/bug_report.yml`.
+
 Take the paths from the agent's own documentation and link to it in the pull request.
 
 ## Pull requests
@@ -61,5 +66,6 @@ Take the paths from the agent's own documentation and link to it in the pull req
   Pull requests are squash merged.
 - Write code and comments in English. Text people see in the app needs both languages: `tr("English", "Español")`. If
   you don't speak Spanish, say so and we will add it.
-- If what the user sees changes, update the README and add a screenshot without real project names.
+- If what the user sees changes, update the README and add a screenshot without real project names. The README has
+  English and Spanish in the same file: change both together.
 - CI runs the tests and builds the app on every pull request.
