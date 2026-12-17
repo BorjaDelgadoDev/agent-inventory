@@ -1,0 +1,37 @@
+name: Agent support
+description: Ask for a new coding agent, or report a path that has changed
+labels: [enhancement]
+body:
+  - type: input
+    id: agent
+    attributes:
+      label: Agent
+    validations:
+      required: true
+  - type: input
+    id: docs
+    attributes:
+      label: Link to its documentation
+      description: The scanner only follows what an agent documents, so this is the most useful part.
+    validations:
+      required: true
+  - type: textarea
+    id: paths
+    attributes:
+      label: Where does it keep things?
+      description: Fill in what you know. Include the folders it reads from other agents.
+      value: |
+        - Skills (global and per project):
+        - Agents or subagents:
+        - MCP servers:
+  - type: textarea
+    id: same-name
+    attributes:
+      label: What does it do when two skills have the same name?
+      description: For example, it uses the project's copy, or loads both. Leave it empty if its docs do not say.
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Can you help?
+      options:
+        - label: I use this agent and can test a change.

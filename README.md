@@ -160,7 +160,7 @@ python3 inventory.py --out some/folder
 
 ## Contributing
 
-Issues and pull requests are welcome, against `main`. Two good places to start: support for another agent, or fixing a path that an agent has changed. Both live in the tables at the top of [`inventory.py`](inventory.py).
+Issues and pull requests are welcome, against `main`. Two good places to start: support for another agent, or fixing a path that an agent has changed. Both live in the tables at the top of [`inventory.py`](inventory.py). [CONTRIBUTING.md](CONTRIBUTING.md) explains how to set up the project and what a pull request needs.
 
 ```bash
 python3 -m unittest discover -s tests
@@ -325,7 +325,7 @@ python3 inventory.py --out carpeta
 
 ## Contribuir
 
-Los issues y los pull requests son bienvenidos, contra `main`. Dos buenos puntos de partida: añadir otro agente o corregir una ruta que un agente haya cambiado. Ambos están en las tablas del principio de [`inventory.py`](inventory.py).
+Los issues y los pull requests son bienvenidos, contra `main`. Dos buenos puntos de partida: añadir otro agente o corregir una ruta que un agente haya cambiado. Ambos están en las tablas del principio de [`inventory.py`](inventory.py). [CONTRIBUTING.md](CONTRIBUTING.md) explica, en inglés, cómo preparar el proyecto y qué necesita un pull request.
 
 ```bash
 python3 -m unittest discover -s tests

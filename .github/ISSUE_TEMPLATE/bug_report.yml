@@ -1,0 +1,64 @@
+name: Bug report
+description: Something is wrong, missing or does not work
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Do not paste `inventory.json`, `last.json` or `changes.json`.** They hold local paths and project names.
+        Hide project names in screenshots too.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can it be reproduced?
+      placeholder: |
+        1. Open the panel
+        2. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: agents
+    attributes:
+      label: Which agents are involved?
+      multiple: true
+      options:
+        - Claude Code
+        - Grok Build / Cursor
+        - Gemini CLI
+        - Antigravity CLI
+        - OpenCode
+        - Codex
+        - GitHub Copilot
+        - Junie
+        - None or not sure
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      placeholder: "15.2"
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: Commit you installed
+      description: "Run `git rev-parse --short HEAD` in the folder you cloned."
+  - type: textarea
+    id: error
+    attributes:
+      label: Error details
+      description: If the panel shows an error, press **Copy details** and paste it here. Remove any private path first.
+      render: text
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy
+      options:
+        - label: I have removed project names, private paths and secrets from this report.
+          required: true
