@@ -135,7 +135,7 @@ the binary with `AGENT_INVENTORY_SCRIPT` pointing to the one in the repo.
 
 - Besides the README: `CONTRIBUTING.md` (set up, scanner rules, adding an agent), `SECURITY.md` (private reporting),
   `.github/pull_request_template.md` and the issue forms in `.github/ISSUE_TEMPLATE/`. Adding an agent also means
-  updating the README table (both languages) and the agent list in `bug_report.yml`.
+  updating its logo in `Logos.swift`, the README table (both languages) and the agent list in `bug_report.yml`.
 - A single `README.md` with both languages in `<details>` blocks (English open, Spanish folded); update them together. The
   repo's About is in English.
 - The README images (`docs/images/`) show invented data, in English (`-en`) and Spanish (`-es`). Never use screenshots of

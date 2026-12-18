@@ -79,6 +79,7 @@ Also:
 - **Also reads** shows what an agent takes from other agents' folders, such as `~/.claude/skills` or `.agents/skills`.
 - **Global and per project**: what loads in every session is kept apart from what only loads inside a project.
 - **One click to Finder** for any skill or duplicated copy.
+- **Each agent with its own icon**: the one of its desktop app if you have it installed, else its logo.
 - **English and Spanish** interface.
 
 ## Supported agents
@@ -244,6 +245,7 @@ Además:
 - **También lee** muestra lo que un agente toma de carpetas de otros, como `~/.claude/skills` o `.agents/skills`.
 - **General y por proyecto**: lo que se carga en todas las sesiones va separado de lo que solo se carga dentro de un proyecto.
 - **A un clic de Finder** cualquier skill o copia duplicada.
+- **Cada agente con su icono**: el de su app de escritorio si la tienes instalada y, si no, su logo.
 - Interfaz en **español e inglés**.
 
 ## Agentes compatibles
