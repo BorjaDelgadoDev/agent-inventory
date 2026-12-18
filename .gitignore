@@ -3,5 +3,6 @@ app/.build/
 inventory.json
 last.json
 changes.json
+.scan.lock
 .DS_Store
 __pycache__/

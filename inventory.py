@@ -5,6 +5,7 @@ Usage: python3 inventory.py [--out DIR]
 --out writes the generated files to DIR (default: next to this script).
 Read-only. Runs nothing it scans except `<tool> --version`.
 """
+import fcntl
 import hashlib
 import json
 import os
@@ -886,36 +887,41 @@ def track_changes(data):
     last_file, log_file = OUT / "last.json", OUT / "changes.json"
     current = sorted(ids(data))
     projects = {p["path"] for p in data["projects"]}
-    log = [history_entry(e) for e in encodable(read_json(log_file, list)) if isinstance(e, dict)]
-    last = read_json(last_file)
-    if last.get("format") != ID_FORMAT:
-        # Older hook ids contain the command text: drop them from the history and skip hooks once.
-        for entry in log:
-            entry["added"] = without_hooks(entry["added"])
-            entry["removed"] = without_hooks(entry["removed"])
-    log = [e for e in log if e["added"] or e["removed"] or e.get("found") or e.get("note")]
-    if last_file.exists():
-        previous = {english_id(str(i)) for i in encodable(as_list(last.get("ids")))}
-        compared = current
+    # Two scans at once (the 30-minute timer and a manual Scan, or two copies of the app) must not
+    # read and write last.json/changes.json interleaved: each would miss the other's update and the
+    # same item could come out added in one and removed in the other, confusing the history.
+    with open(OUT / ".scan.lock", "a+") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        log = [history_entry(e) for e in encodable(read_json(log_file, list)) if isinstance(e, dict)]
+        last = read_json(last_file)
         if last.get("format") != ID_FORMAT:
-            previous, compared = set(without_hooks(previous)), without_hooks(current)
-        added, removed = sorted(set(compared) - previous), sorted(previous - set(compared))
-        # What a place read for the first time holds (a project just opened, or a folder only a newer
-        # scanner reads) was there before: it goes apart, so it doesn't look like an install.
-        found = already_there(data, added, places_before(last, projects))
-        added = [i for i in added if i not in set(found)]
-        if added or removed or found:
-            entry = {"when": data["generated"], "added": added, "removed": removed}
-            if found:
-                entry["found"] = found
-            log.insert(0, entry)
-            log = log[:30]
-    else:
-        log.insert(0, {"when": data["generated"], "added": [], "removed": [],
-                       "note": "First run: baseline saved."})
-    write_private(last_file, json.dumps({"format": ID_FORMAT, "ids": current,
-                                         "sources": sorted(read_places(projects))}, ensure_ascii=False))
-    write_private(log_file, json.dumps(log, ensure_ascii=False, indent=1))
+            # Older hook ids contain the command text: drop them from the history and skip hooks once.
+            for entry in log:
+                entry["added"] = without_hooks(entry["added"])
+                entry["removed"] = without_hooks(entry["removed"])
+        log = [e for e in log if e["added"] or e["removed"] or e.get("found") or e.get("note")]
+        if last_file.exists():
+            previous = {english_id(str(i)) for i in encodable(as_list(last.get("ids")))}
+            compared = current
+            if last.get("format") != ID_FORMAT:
+                previous, compared = set(without_hooks(previous)), without_hooks(current)
+            added, removed = sorted(set(compared) - previous), sorted(previous - set(compared))
+            # What a place read for the first time holds (a project just opened, or a folder only a newer
+            # scanner reads) was there before: it goes apart, so it doesn't look like an install.
+            found = already_there(data, added, places_before(last, projects))
+            added = [i for i in added if i not in set(found)]
+            if added or removed or found:
+                entry = {"when": data["generated"], "added": added, "removed": removed}
+                if found:
+                    entry["found"] = found
+                log.insert(0, entry)
+                log = log[:30]
+        else:
+            log.insert(0, {"when": data["generated"], "added": [], "removed": [],
+                           "note": "First run: baseline saved."})
+        write_private(last_file, json.dumps({"format": ID_FORMAT, "ids": current,
+                                             "sources": sorted(read_places(projects))}, ensure_ascii=False))
+        write_private(log_file, json.dumps(log, ensure_ascii=False, indent=1))
     return log
 
 
