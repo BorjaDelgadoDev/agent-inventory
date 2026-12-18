@@ -597,10 +597,14 @@ def search_path():
     return os.pathsep.join(dict.fromkeys(dirs))
 
 
-def tool_version(binary, path):
+# xcodebuild rejects the usual --version and prints its error-bundle message instead.
+TOOL_VERSION_FLAG = {"xcodebuild": "-version"}
+
+
+def tool_version(binary, path, name):
     try:
         # Scripts such as npm need the same PATH to find their interpreter.
-        out = subprocess.run([binary, "--version"], capture_output=True, text=True,
+        out = subprocess.run([binary, TOOL_VERSION_FLAG.get(name, "--version")], capture_output=True, text=True,
                              timeout=4, stdin=subprocess.DEVNULL, env={**os.environ, "PATH": path})
         line = (out.stdout or out.stderr).strip().splitlines()
         return line[0][:80] if line else ""
@@ -623,7 +627,7 @@ def scan_tools():
     for t in TOOLS:
         path = shutil.which(t, path=dirs)
         rows.append({"name": t, "installed": bool(path), "path": path or "",
-                     "version": tool_version(path, dirs) if path else ""})
+                     "version": tool_version(path, dirs, t) if path else ""})
     apps = []
     for a in APPS:
         for base in (Path("/Applications"), HOME / "Applications"):
