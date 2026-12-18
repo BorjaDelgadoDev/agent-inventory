@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/hero.jpg" width="100%" alt="Agent Inventory: a macOS menu bar panel that lists the skills, MCP servers and tokens of Claude Code, Grok Build, Gemini CLI, Codex and OpenCode">
+  <img src="docs/images/hero.jpg" width="100%" alt="Agent Inventory: a macOS menu bar panel that lists the skills, MCP servers and tokens of Claude Code, Grok Build, Gemini CLI, Antigravity CLI and Codex">
 </p>
 
 <p align="center">
@@ -40,6 +40,19 @@ To update, run `git pull` and the script again.
 <tr>
 <td width="50%" valign="middle">
 
+### All your agents in one list
+
+Claude Code, Grok Build, Gemini CLI, Antigravity CLI, Codex and the rest, each with its own icon and what it loads: skills, MCP servers and estimated tokens.
+
+What needs a look, such as duplicated skills and recent changes, goes on top.
+
+</td>
+<td width="50%"><img src="docs/images/overview-en.png" alt="Overview tab: the installed agents with their icons, skills, MCP servers and tokens, and what needs a look"></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/images/agent-en.png" alt="Claude Code detail: skills, agents, MCP servers, tokens against the budget and heaviest skills"></td>
+<td width="50%" valign="middle">
+
 ### See what fills your context
 
 Every agent shows the skills and MCP servers it loads in each session, with an estimate of the tokens its skill descriptions use.
@@ -47,10 +60,8 @@ Every agent shows the skills and MCP servers it loads in each session, with an e
 For Claude Code you also see them against its skill list budget: amber from 80 %, red once you go past it and descriptions start being cut.
 
 </td>
-<td width="50%"><img src="docs/images/agent-en.png" alt="Claude Code detail: skills, agents, MCP servers, tokens against the budget and heaviest skills"></td>
 </tr>
 <tr>
-<td width="50%"><img src="docs/images/duplicates-en.png" alt="Duplicates tab: which copy of a repeated skill each agent uses in a project"></td>
 <td width="50%" valign="middle">
 
 ### Find out which copy wins
@@ -60,8 +71,10 @@ When a skill exists twice, each agent follows its own rules: one uses your globa
 **Duplicates** tells you which copy each agent uses and warns you when two agents use copies that differ.
 
 </td>
+<td width="50%"><img src="docs/images/duplicates-en.png" alt="Duplicates tab: which copy of a repeated skill each agent uses in a project"></td>
 </tr>
 <tr>
+<td width="50%"><img src="docs/images/changes-en.png" alt="Changes tab: skills, plugins and MCP servers added or removed, grouped by day"></td>
 <td width="50%" valign="middle">
 
 ### Notice every change
@@ -69,7 +82,6 @@ When a skill exists twice, each agent follows its own rules: one uses your globa
 Each scan is compared with the previous one. You get a notification when something is added or removed, and a timeline of the last 30 changes.
 
 </td>
-<td width="50%"><img src="docs/images/changes-en.png" alt="Changes tab: skills, plugins and MCP servers added or removed, grouped by day"></td>
 </tr>
 </table>
 
@@ -206,6 +218,19 @@ Para actualizar, ejecuta `git pull` y de nuevo el script.
 <tr>
 <td width="50%" valign="middle">
 
+### Todos tus agentes en una lista
+
+Claude Code, Grok Build, Gemini CLI, Antigravity CLI, Codex y el resto, cada uno con su icono y lo que carga: skills, servidores MCP y tokens estimados.
+
+Lo que merece una mirada, como las skills duplicadas y los cambios recientes, va arriba.
+
+</td>
+<td width="50%"><img src="docs/images/overview-es.png" alt="Pestaña Resumen: los agentes instalados con sus iconos, skills, servidores MCP y tokens, y lo que merece una mirada"></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/images/agent-es.png" alt="Detalle de Claude Code: skills, agentes, servidores MCP, tokens frente al presupuesto y skills más pesadas"></td>
+<td width="50%" valign="middle">
+
 ### Mira qué llena tu contexto
 
 Cada agente muestra las skills y los servidores MCP que carga en cada sesión, con una estimación de los tokens que ocupan las descripciones de sus skills.
@@ -213,10 +238,8 @@ Cada agente muestra las skills y los servidores MCP que carga en cada sesión, c
 En Claude Code los ves además frente al presupuesto de su lista de skills: ámbar desde el 80 % y rojo al superarlo, cuando las descripciones empiezan a recortarse.
 
 </td>
-<td width="50%"><img src="docs/images/agent-es.png" alt="Detalle de Claude Code: skills, agentes, servidores MCP, tokens frente al presupuesto y skills más pesadas"></td>
 </tr>
 <tr>
-<td width="50%"><img src="docs/images/duplicates-es.png" alt="Pestaña Duplicadas: qué copia de una skill repetida usa cada agente en un proyecto"></td>
 <td width="50%" valign="middle">
 
 ### Descubre qué copia gana
@@ -226,8 +249,10 @@ Cuando una skill existe dos veces, cada agente sigue sus propias reglas: uno usa
 **Duplicadas** te dice qué copia usa cada agente y te avisa si dos agentes usan copias distintas entre sí.
 
 </td>
+<td width="50%"><img src="docs/images/duplicates-es.png" alt="Pestaña Duplicadas: qué copia de una skill repetida usa cada agente en un proyecto"></td>
 </tr>
 <tr>
+<td width="50%"><img src="docs/images/changes-es.png" alt="Pestaña Cambios: skills, plugins y servidores MCP añadidos o quitados, agrupados por día"></td>
 <td width="50%" valign="middle">
 
 ### Entérate de cada cambio
@@ -235,7 +260,6 @@ Cuando una skill existe dos veces, cada agente sigue sus propias reglas: uno usa
 Cada escaneo se compara con el anterior. Recibes una notificación cuando se añade o se quita algo, y tienes una cronología de los últimos 30 cambios.
 
 </td>
-<td width="50%"><img src="docs/images/changes-es.png" alt="Pestaña Cambios: skills, plugins y servidores MCP añadidos o quitados, agrupados por día"></td>
 </tr>
 </table>
 
