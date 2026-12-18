@@ -55,6 +55,9 @@ Most of it is data at the top of `inventory.py`:
 And a few places outside the data tables:
 
 - `TOOLS` and `APPS`: so its command or app is detected and its version is shown.
+- `AgentIcons` in `app/Sources/AgentInventory/Logos.swift`: its logo in `markData` (from the owner's own kit if
+  [LobeHub Icons](https://github.com/lobehub/lobe-icons) lacks it) and, if it has a desktop app, `appNames`. Without a
+  logo the app shows its initials.
 - The README table, in English and Spanish, and the agent list in `.github/ISSUE_TEMPLATE/bug_report.yml`.
 
 Take the paths from the agent's own documentation and link to it in the pull request.

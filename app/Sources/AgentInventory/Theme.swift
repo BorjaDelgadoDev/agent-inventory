@@ -124,18 +124,29 @@ struct GhostButtonStyle: ButtonStyle {
     }
 }
 
-/// The square with a host's initials.
+/// The square of a host: the icon of its desktop app if it is installed, else its logo, else its initials.
 struct HostTile: View {
     let name: String
     var size: CGFloat = 38
 
     var body: some View {
-        let style = Self.style(for: name)
-        Text(style.initials)
-            .font(.system(size: size * 0.37, weight: .bold))
-            .foregroundStyle(style.ink)
-            .frame(width: size, height: size)
-            .background(style.fill, in: RoundedRectangle(cornerRadius: size * 0.27))
+        if let icon = AgentIcons.appIcon(for: name) {
+            Image(nsImage: icon)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                .frame(width: size * 1.2, height: size * 1.2)  // App icons carry their own margin.
+                .frame(width: size, height: size)
+                .accessibilityHidden(true)
+        } else if name == "Gemini CLI" {
+            GeminiCLITile(size: size)
+        } else if let color = AgentIcons.colorMark(for: name) {
+            ColorMarkTile(mark: color, fill: Self.style(for: name).fill, size: size)
+        } else if AgentIcons.mark(for: name) != nil {
+            MarkTile(name: name, size: size)
+        } else {
+            InitialsTile(name: name, size: size)
+        }
     }
 
     static func style(for name: String) -> (initials: String, fill: Color, ink: Color) {
@@ -145,7 +156,7 @@ struct HostTile: View {
         case "Codex": return ("Cx", Color(hex: 0xE8EAF0), dark)
         case "Cursor": return ("Cu", Color(hex: 0x3B5BDB), .white)
         case "Grok Build": return ("GB", Color(hex: 0x3B5BDB), .white)
-        case "Antigravity CLI": return ("AG", Color(hex: 0x0F8A7E), .white)
+        case "Antigravity CLI": return ("AG", Color(hex: 0x1E2029), .white)
         case "Gemini CLI": return ("Ge", Color(hex: 0x1F6FD6), .white)
         case "OpenCode": return ("OC", Color(hex: 0x7048D6), .white)
         case "GitHub Copilot": return ("GH", Color(hex: 0x3A3D4A), .white)
@@ -155,6 +166,21 @@ struct HostTile: View {
             let letters = name.split(separator: " ").prefix(2).compactMap(\.first)
             return (String(letters).uppercased(), Color(hex: 0x3A3D4A), .white)
         }
+    }
+}
+
+/// The square with a host's initials.
+struct InitialsTile: View {
+    let name: String
+    var size: CGFloat = 38
+
+    var body: some View {
+        let style = HostTile.style(for: name)
+        Text(style.initials)
+            .font(.system(size: size * 0.37, weight: .bold))
+            .foregroundStyle(style.ink)
+            .frame(width: size, height: size)
+            .background(style.fill, in: RoundedRectangle(cornerRadius: size * 0.27))
     }
 }
 

@@ -22,10 +22,12 @@ Two pieces that only talk through JSON files:
   - `Language.swift`: interface language (`Tr`) and settings menu.
   - `AppIcon.swift`: the icon (two agents, a terminal and an inventory with a face), drawn in code. The panel header,
     the bundle icon and the menu bar use it; the menu bar shows only the inventory.
-  - `Theme.swift`: shared colours and components. `Host` (in `Model.swift`) groups skill folders by agent.
+  - `Theme.swift`: shared colours and components, including `HostTile`. `Host` (in `Model.swift`) groups skill folders
+    by agent.
+  - `Logos.swift`: what `HostTile` shows for an agent, `AgentIcons` and the SVG path reader.
 - `scripts/build-app.sh`: compiles, assembles `build/Agent Inventory.app`, copies `inventory.py` into it, generates
-  `AppIcon.icns` (compiling `scripts/make-icon.swift` with `AppIcon.swift` and `Theme.swift`) and `Info.plist` (which
-  holds the version), and signs ad hoc.
+  `AppIcon.icns` (compiling `scripts/make-icon.swift` with `AppIcon.swift`, `Theme.swift` and `Logos.swift`) and
+  `Info.plist` (which holds the version), and signs ad hoc.
 
 The app keeps its data in `~/Library/Application Support/AgentInventory/`.
 
@@ -120,6 +122,12 @@ the binary with `AGENT_INVENTORY_SCRIPT` pointing to the one in the repo.
   do not change; `displayName(of:)` in `Model.swift` decides the name shown in Overview from the installed app.
 - OpenCode and Grok Build may be installed only as an app, with no command in `PATH`: they are detected through `APPS` and
   their version comes from `Info.plist`.
+- `HostTile` picks, in this order: the icon of the agent's desktop app if it is installed (`AgentIcons.appNames`, read
+  with `NSWorkspace`, nothing copied, so it follows the app's updates; the lookup is cached for a minute), its logo
+  as a vector and its initials. Most vector logos are in `AgentIcons.markData` (LobeHub Icons, MIT). The two that keep
+  their own colours live apart: Antigravity in `AgentIcons.antigravity` (blurred patches of colour) and Gemini CLI
+  in `GeminiCLITile` (a gradient). The logos belong to their owners. Claude Code uses the Claude app's icon. A new
+  agent needs its logo added to `markData`, from the owner's own kit if LobeHub lacks it.
 - `inventory.json` holds local paths, project names and descriptions of skills and agents. Do not commit it or paste it in
   issues or PRs.
 
@@ -127,7 +135,7 @@ the binary with `AGENT_INVENTORY_SCRIPT` pointing to the one in the repo.
 
 - Besides the README: `CONTRIBUTING.md` (set up, scanner rules, adding an agent), `SECURITY.md` (private reporting),
   `.github/pull_request_template.md` and the issue forms in `.github/ISSUE_TEMPLATE/`. Adding an agent also means
-  updating the README table (both languages) and the agent list in `bug_report.yml`.
+  updating its logo in `Logos.swift`, the README table (both languages) and the agent list in `bug_report.yml`.
 - A single `README.md` with both languages in `<details>` blocks (English open, Spanish folded); update them together. The
   repo's About is in English.
 - The README images (`docs/images/`) show invented data, in English (`-en`) and Spanish (`-es`). Never use screenshots of
