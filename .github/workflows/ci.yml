@@ -10,7 +10,8 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15
+    # Xcode 26 by default, as releases use.
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -18,6 +19,7 @@ jobs:
       - name: Test the scanner with the macOS Python
         run: /usr/bin/python3 -m unittest discover -s tests -v
       - name: Check the scripts
-        run: sh -n scripts/build-app.sh && sh -n scripts/install.sh
+        run: sh -n scripts/build-app.sh && sh -n scripts/install.sh && sh -n scripts/make-cask.sh && sh -n scripts/make-dmg.sh
+      # Universal, as releases are, so a change that breaks the Intel build shows up here.
       - name: Build and install the app
-        run: INSTALL_DIR="$RUNNER_TEMP/Applications" ./scripts/install.sh --no-open
+        run: ARCHS="arm64 x86_64" INSTALL_DIR="$RUNNER_TEMP/Applications" ./scripts/install.sh --no-open

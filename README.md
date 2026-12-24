@@ -12,6 +12,14 @@
 <details open>
 <summary><b>🇬🇧 English</b></summary>
 
+<p align="center">
+  Free and open source. For macOS 13 and later, on Apple silicon and Intel.
+  <br>
+  <a href="https://github.com/BorjaDelgadoDev/agent-inventory/releases/latest/download/Agent-Inventory.dmg">Download&nbsp;&rsaquo;</a>
+  &nbsp;&nbsp;
+  <a href="#build-from-source">Build from source&nbsp;&rsaquo;</a>
+</p>
+
 ## Do you know what your coding agents are loading?
 
 You add a skill here, a plugin there, an MCP server for that one project. Months later you use several agents, each with its own folders, and some read each other's. Then the questions start:
@@ -24,15 +32,25 @@ You add a skill here, a plugin there, an MCP server for that one project. Months
 
 ## Install
 
+Download the [disk image](https://github.com/BorjaDelgadoDev/agent-inventory/releases/latest/download/Agent-Inventory.dmg) from the latest release, open it and drag Agent Inventory to Applications. Or install it with Homebrew:
+
+```bash
+brew install --cask borjadelgadodev/tap/agent-inventory
+```
+
+Agent Inventory is not notarized by Apple, so the first time macOS blocks it: go to **System Settings > Privacy & Security** and click **Open Anyway**. You'll do it again after each update.
+
+It needs macOS 13 or later and the Xcode command line tools, which bring the Python its scanner uses (`xcode-select --install`). To update, download it again or run `brew upgrade --cask agent-inventory`. The [changelog](CHANGELOG.md) lists what changed in each version.
+
+## Build from source
+
 ```bash
 git clone https://github.com/BorjaDelgadoDev/agent-inventory
 cd agent-inventory
 ./scripts/install.sh
 ```
 
-You need macOS 13 or later, the Xcode command line tools (`xcode-select --install`) and Python 3. The script builds the app on your Mac, copies it to `~/Applications` and opens it.
-
-To update, run `git pull` and the script again.
+Requires Xcode: with the macOS 27 SDK, the command line tools alone can't build SwiftUI's macros. The script builds the app, copies it to `~/Applications` and opens it. To update, run `git pull` and the script again.
 
 ## What you get
 
@@ -123,9 +141,9 @@ Results stay in `~/Library/Application Support/AgentInventory/`. They include lo
 ## FAQ
 
 <details>
-<summary><b>Why is there no download?</b></summary>
+<summary><b>Why does macOS block it the first time?</b></summary>
 
-The app is not notarized by Apple, so macOS would block a downloaded copy. Building it on your Mac avoids that.
+Notarizing an app requires a paid Apple Developer membership, and this one is not notarized. macOS can't check who built it, so it asks you to confirm. Each release is built by GitHub Actions from the tagged code in this repository, and GitHub shows the SHA-256 of each file. If you'd rather not trust a download, build it from source.
 
 </details>
 
@@ -146,7 +164,7 @@ The scanner looks inside `~/AndroidStudioProjects`, `~/IdeaProjects`, `~/Project
 <details>
 <summary><b>How do I uninstall it?</b></summary>
 
-Quit it from the panel, then delete `~/Applications/Agent Inventory.app` and `~/Library/Application Support/AgentInventory`.
+Quit it from the panel, then delete the app from Applications (`~/Applications` if you built it) and `~/Library/Application Support/AgentInventory`. With Homebrew, `brew uninstall --zap --cask agent-inventory` does both.
 
 </details>
 
@@ -190,6 +208,14 @@ If Agent Inventory showed you something you didn't know you had installed, a ⭐
 <details>
 <summary><b>🇪🇸 Español</b></summary>
 
+<p align="center">
+  Gratis y de código abierto. Para macOS 13 o posterior, en Apple silicon e Intel.
+  <br>
+  <a href="https://github.com/BorjaDelgadoDev/agent-inventory/releases/latest/download/Agent-Inventory.dmg">Descargar&nbsp;&rsaquo;</a>
+  &nbsp;&nbsp;
+  <a href="#compilarla-tú">Compilarla tú&nbsp;&rsaquo;</a>
+</p>
+
 ## ¿Sabes qué están cargando tus agentes de código?
 
 Añades una skill aquí, un plugin allá, un servidor MCP para aquel proyecto. Meses después usas varios agentes, cada uno con sus carpetas, y algunos leen las de otros. Y empiezan las preguntas:
@@ -202,15 +228,25 @@ Añades una skill aquí, un plugin allá, un servidor MCP para aquel proyecto. M
 
 ## Instalación
 
+Descarga la [imagen de disco](https://github.com/BorjaDelgadoDev/agent-inventory/releases/latest/download/Agent-Inventory.dmg) de la última versión, ábrela y arrastra Agent Inventory a Aplicaciones. O instálala con Homebrew:
+
+```bash
+brew install --cask borjadelgadodev/tap/agent-inventory
+```
+
+Agent Inventory no está certificada por Apple, así que la primera vez macOS la bloquea: ve a **Ajustes del Sistema > Privacidad y seguridad** y pulsa **Abrir igualmente**. Tendrás que repetirlo tras cada actualización.
+
+Necesita macOS 13 o posterior y las herramientas de línea de comandos de Xcode, que traen el Python que usa su escáner (`xcode-select --install`). Para actualizar, descárgala de nuevo o ejecuta `brew upgrade --cask agent-inventory`. En el [changelog](CHANGELOG.md) tienes los cambios de cada versión.
+
+## Compilarla tú
+
 ```bash
 git clone https://github.com/BorjaDelgadoDev/agent-inventory
 cd agent-inventory
 ./scripts/install.sh
 ```
 
-Necesitas macOS 13 o posterior, las herramientas de línea de comandos de Xcode (`xcode-select --install`) y Python 3. El script compila la app en tu Mac, la copia a `~/Applications` y la abre.
-
-Para actualizar, ejecuta `git pull` y de nuevo el script.
+Necesita Xcode: con el SDK de macOS 27, las herramientas de línea de comandos no bastan para compilar las macros de SwiftUI. El script compila la app, la copia a `~/Applications` y la abre. Para actualizar, ejecuta `git pull` y de nuevo el script.
 
 ## Qué te da
 
@@ -301,9 +337,9 @@ Los resultados se quedan en `~/Library/Application Support/AgentInventory/`. Inc
 ## Preguntas frecuentes
 
 <details>
-<summary><b>¿Por qué no hay una descarga?</b></summary>
+<summary><b>¿Por qué macOS la bloquea la primera vez?</b></summary>
 
-La app no está certificada por Apple, así que macOS bloquearía una copia descargada. Compilarla en tu Mac lo evita.
+Certificar una app exige una cuenta de pago de Apple Developer, y esta no lo está. macOS no puede comprobar quién la ha compilado, así que te pide que lo confirmes. Cada versión la compila GitHub Actions a partir del código etiquetado en este repositorio, y GitHub muestra el SHA-256 de cada archivo. Si prefieres no fiarte de una descarga, compílala tú.
 
 </details>
 
@@ -324,7 +360,7 @@ El escáner mira dentro de `~/AndroidStudioProjects`, `~/IdeaProjects`, `~/Proje
 <details>
 <summary><b>¿Cómo la desinstalo?</b></summary>
 
-Ciérrala desde el panel y borra `~/Applications/Agent Inventory.app` y `~/Library/Application Support/AgentInventory`.
+Ciérrala desde el panel y borra la app de Aplicaciones (`~/Applications` si la compilaste) y `~/Library/Application Support/AgentInventory`. Con Homebrew, `brew uninstall --zap --cask agent-inventory` hace las dos cosas.
 
 </details>
 

@@ -14,6 +14,12 @@ fail() { echo "Error: $1" >&2; exit 1; }
 xcode-select -p >/dev/null 2>&1 || fail "Xcode command line tools are missing. Run: xcode-select --install"
 command -v swift >/dev/null 2>&1 || fail "swift not found. Run: xcode-select --install"
 /usr/bin/env python3 -c '' >/dev/null 2>&1 || fail "python3 not found. Run: xcode-select --install"
+# The command line tools of the macOS 27 SDK lack the plugin for SwiftUI's macros, so the build would fail.
+case "$(xcode-select -p)" in
+  */CommandLineTools)
+    [ "$(xcrun --sdk macosx --show-sdk-version | cut -d. -f1)" -lt 27 ] ||
+      fail "building needs Xcode with this SDK. Install Xcode, or download the app from the releases page." ;;
+esac
 
 "$ROOT/scripts/build-app.sh"
 

@@ -27,7 +27,10 @@ Two pieces that only talk through JSON files:
   - `Logos.swift`: what `HostTile` shows for an agent, `AgentIcons` and the SVG path reader.
 - `scripts/build-app.sh`: compiles, assembles `build/Agent Inventory.app`, copies `inventory.py` into it, generates
   `AppIcon.icns` (compiling `scripts/make-icon.swift` with `AppIcon.swift`, `Theme.swift` and `Logos.swift`) and
-  `Info.plist` (which holds the version), and signs ad hoc.
+  `Info.plist` (which holds the version), and signs ad hoc. `ARCHS="arm64 x86_64"` builds a universal binary, as
+  releases and CI do.
+- `scripts/make-dmg.sh`: packs the app into a disk image with a link to `/Applications`.
+- `scripts/make-cask.sh`: prints the Homebrew cask for a version and the SHA-256 of its zip.
 
 The app keeps its data in `~/Library/Application Support/AgentInventory/`.
 
@@ -60,6 +63,24 @@ a fake `HOME` and checks that no secrets are written: a new data source needs it
 (`.github/workflows/ci.yml`) runs the tests, compiles and installs on every PR. There is no linter.
 
 PRs go straight to `main`, there is no `develop`, and are squash merged.
+
+`CHANGELOG.md` holds the release notes, written for the people who use the app. A PR that changes something they
+notice adds its line under `## Unreleased`, in the same PR: a bold phrase saying what they gain, the PR number and
+`thanks @…` for a contributor, then a sentence, all on one line (GitHub shows every line break of the release
+notes). Internal changes (CI, refactors, contributor docs) add none.
+
+A release is a `chore: release X.Y.Z` PR that renames `## Unreleased` to `## X.Y.Z` and leaves an empty
+`## Unreleased` above it. Merging it publishes (`.github/workflows/release.yml`, on every push to `main`): the first
+`## X.Y.Z` without its `vX.Y.Z` tag is released, and any other merge stops after that check. The workflow tests,
+builds a universal app on `macos-26` (Xcode 26), creates the tag on that commit and publishes "Agent Inventory X.Y.Z"
+with that section plus fixed requirements, install steps and the dmg's SHA-256. It attaches
+`Agent-Inventory-X.Y.Z.dmg`, the same dmg as `Agent-Inventory.dmg` (the README's download link,
+`releases/latest/download/Agent-Inventory.dmg`) and `Agent-Inventory-X.Y.Z.zip` for the cask, which it then writes
+to `BorjaDelgadoDev/homebrew-tap` with the `TAP_TOKEN` secret; without it, it only warns. The version lives only in
+the changelog and the tags: `build-app.sh` takes it from the last tag, or from `VERSION`.
+
+The app is signed ad hoc, not notarized: macOS blocks the first launch of a downloaded copy until the user clicks Open
+Anyway, and the README explains it. The cask must not remove the quarantine attribute to skip that step.
 
 The app uses the copy of `inventory.py` inside the bundle: after changing the script, run `build-app.sh` again or start
 the binary with `AGENT_INVENTORY_SCRIPT` pointing to the one in the repo.
@@ -128,6 +149,9 @@ the binary with `AGENT_INVENTORY_SCRIPT` pointing to the one in the repo.
   their own colours live apart: Antigravity in `AgentIcons.antigravity` (blurred patches of colour) and Gemini CLI
   in `GeminiCLITile` (a gradient). The logos belong to their owners. Claude Code uses the Claude app's icon. A new
   agent needs its logo added to `markData`, from the owner's own kit if LobeHub lacks it.
+- Building needs Xcode: with the macOS 27 SDK, `@State` is a macro and its plugin (`libSwiftUIMacros`) only ships with
+  Xcode, so the command line tools alone fail. `install.sh` checks it. Homebrew can't build it from source either: the
+  plugin fails inside its sandbox, so the cask downloads the release's zip.
 - `inventory.json` holds local paths, project names and descriptions of skills and agents. Do not commit it or paste it in
   issues or PRs.
 

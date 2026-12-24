@@ -1,0 +1,126 @@
+name: Release
+
+# Publishes a release when a merge to main brings a new version to CHANGELOG.md: the first "## X.Y.Z" heading
+# whose vX.Y.Z tag does not exist yet. The "chore: release X.Y.Z" PR renames "## Unreleased" to that heading, so
+# merging it is what publishes. Any other merge finds the tag already there and stops after the check.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Two merges close together must not publish the same version twice.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Find a version in the changelog without its tag
+        id: version
+        run: |
+          VERSION="$(sed -nE 's/^## ([0-9]+\.[0-9]+\.[0-9]+)[[:space:]]*$/\1/p' CHANGELOG.md | head -n 1)"
+          if [ -z "$VERSION" ]; then
+            echo "The changelog has no version yet."
+            exit 0
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" >/dev/null; then
+            echo "v$VERSION is already released."
+            exit 0
+          fi
+          echo "Releasing $VERSION."
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+  release:
+    needs: check
+    if: needs.check.outputs.version != ''
+    # macOS 26 runners default to Xcode 26. The macos-15 ones still use Xcode 16 and the macOS 15 SDK, which makes
+    # macOS 26 and later draw the app in compatibility mode, unlike a local build.
+    runs-on: macos-26
+    permissions:
+      contents: write
+    env:
+      # build-app.sh takes the version from here: the tag does not exist until the release is published.
+      VERSION: ${{ needs.check.outputs.version }}
+    outputs:
+      sha256: ${{ steps.package.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Take the release notes from the changelog
+        run: |
+          awk -v v="$VERSION" '/^## /{ if (on) exit; on = ($2 == v); next } on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then
+            echo "::error::The $VERSION section of CHANGELOG.md is empty."
+            exit 1
+          fi
+      - name: Test the scanner with the macOS Python
+        run: /usr/bin/python3 -m unittest discover -s tests -v
+      - name: Build the app for Apple silicon and Intel
+        run: ARCHS="arm64 x86_64" ./scripts/build-app.sh
+      # The dmg is attached twice: with the version, and without it so that
+      # releases/latest/download/Agent-Inventory.dmg is always the newest. The zip is what the Homebrew cask
+      # downloads. ditto keeps the signature and the bundle's metadata, which zip would break.
+      - name: Package the app
+        id: package
+        run: |
+          ./scripts/make-dmg.sh "build/Agent Inventory.app" "build/Agent-Inventory-$VERSION.dmg"
+          cp "build/Agent-Inventory-$VERSION.dmg" build/Agent-Inventory.dmg
+          ditto -c -k --keepParent "build/Agent Inventory.app" "build/Agent-Inventory-$VERSION.zip"
+          echo "dmg=$(shasum -a 256 "build/Agent-Inventory-$VERSION.dmg" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "sha256=$(shasum -a 256 "build/Agent-Inventory-$VERSION.zip" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DMG_SHA256: ${{ steps.package.outputs.dmg }}
+        run: |
+          {
+            echo
+            echo '**Requirements:** macOS 13 or later, and the Xcode command line tools for the Python the scanner uses (`xcode-select --install`). One download for Apple silicon and Intel Macs.'
+            echo
+            echo '**Install:** open the disk image and drag Agent Inventory to Applications, or run `brew install --cask borjadelgadodev/tap/agent-inventory` (`brew upgrade --cask agent-inventory` to update). The app is not notarized by Apple, so the first time macOS blocks it: go to System Settings > Privacy & Security and click Open Anyway. The [README](https://github.com/BorjaDelgadoDev/agent-inventory#install) explains why.'
+            echo
+            echo "SHA-256 of the disk image: \`$DMG_SHA256\`"
+          } >> "$RUNNER_TEMP/notes.md"
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Agent Inventory $VERSION" --notes-file "$RUNNER_TEMP/notes.md" \
+            "build/Agent-Inventory-$VERSION.dmg" build/Agent-Inventory.dmg "build/Agent-Inventory-$VERSION.zip"
+
+  # Writes the cask to BorjaDelgadoDev/homebrew-tap. TAP_TOKEN is a fine-grained token with write access to the
+  # contents of that repository only; without it the release is still published and this job only warns.
+  homebrew:
+    needs: [check, release]
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      SHA256: ${{ needs.release.outputs.sha256 }}
+      TAP_TOKEN: ${{ secrets.TAP_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Update the Homebrew cask
+        run: |
+          if [ -z "$TAP_TOKEN" ]; then
+            echo "::warning::TAP_TOKEN is not set, so the Homebrew cask was not updated."
+            exit 0
+          fi
+          git clone "https://x-access-token:$TAP_TOKEN@github.com/BorjaDelgadoDev/homebrew-tap.git" tap
+          mkdir -p tap/Casks
+          ./scripts/make-cask.sh "$VERSION" "$SHA256" > tap/Casks/agent-inventory.rb
+          cd tap
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Casks/agent-inventory.rb
+          git diff --cached --quiet && { echo "The cask is already up to date."; exit 0; }
+          git commit -m "chore: update agent-inventory to $VERSION"
+          git push
