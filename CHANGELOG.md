@@ -6,6 +6,8 @@ merging it publishes the release with that section as its notes.
 
 ## Unreleased
 
+## 0.1.0
+
 **See what each coding agent loads, from your menu bar.** The first release you can download.
 
 - **All your agents in one list:** Claude Code, Grok Build, Gemini CLI, Antigravity CLI, OpenCode, Codex and more, each with its icon and the skills, MCP servers and estimated tokens it loads.
