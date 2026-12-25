@@ -16,4 +16,4 @@ include the steps to reproduce it. Use invented values, never real secrets.
 
 ## Supported versions
 
-Only the latest commit on `main` gets fixes. To update, run `git pull` and `./scripts/install.sh`.
+Only the latest release gets fixes. To update, download it from Releases, run `brew upgrade --cask agent-inventory`, or run `git pull` and `./scripts/install.sh`.

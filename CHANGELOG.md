@@ -1,0 +1,16 @@
+# Changelog
+
+What changes for the people who use Agent Inventory, newest first. Each pull request that changes something they
+notice adds its line under Unreleased. The `chore: release X.Y.Z` pull request renames Unreleased to `## X.Y.Z`, and
+merging it publishes the release with that section as its notes.
+
+## Unreleased
+
+**See what each coding agent loads, from your menu bar.** The first release you can download.
+
+- **All your agents in one list:** Claude Code, Grok Build, Gemini CLI, Antigravity CLI, OpenCode, Codex and more, each with its icon and the skills, MCP servers and estimated tokens it loads.
+- **See what fills your context:** the skills and MCP servers each agent loads in every session, and for Claude Code, how close its skill descriptions are to the budget where they start being cut.
+- **Find out which copy wins:** when a skill exists twice, Duplicates says which copy each agent uses, and warns you when two agents use copies that differ.
+- **Notice every change:** each scan is compared with the previous one, with a notification when something is added or removed and a timeline of the last 30 changes.
+- **Read-only and local:** it never changes your configuration, stores no secrets and makes no network requests.
+- **Download it, or install it with Homebrew:** a disk image for Apple silicon and Intel Macs, and `brew install --cask borjadelgadodev/tap/agent-inventory`.

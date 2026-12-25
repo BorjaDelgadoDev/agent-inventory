@@ -12,7 +12,7 @@ For a large change, open an issue first so we can agree on it before you spend t
 
 ## Set up
 
-You need macOS 13 or later, the Xcode command line tools and Python 3. There is nothing else to install.
+You need macOS 13 or later and Xcode (with the macOS 27 SDK the command line tools can't build SwiftUI's macros). There is nothing else to install.
 
 ```bash
 git clone https://github.com/BorjaDelgadoDev/agent-inventory
@@ -67,6 +67,8 @@ Take the paths from the agent's own documentation and link to it in the pull req
 - Branch from `main` and keep each pull request to one purpose.
 - Write the title as a [Conventional Commit](https://www.conventionalcommits.org), such as `feat: add support for X`.
   Pull requests are squash merged.
+- If people who use the app will notice the change, add a line under `## Unreleased` in [CHANGELOG.md](CHANGELOG.md):
+  a bold phrase saying what they gain, then a sentence. It becomes the release notes.
 - Write code and comments in English. Text people see in the app needs both languages: `tr("English", "Español")`. If
   you don't speak Spanish, say so and we will add it.
 - If what the user sees changes, update the README and add a screenshot without real project names. The README has

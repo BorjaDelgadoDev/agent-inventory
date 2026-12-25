@@ -6,12 +6,20 @@ enum ScanFailure {
     /// The scanner's own message, in English.
     case scanner(String)
     case missingScript
+    /// macOS's python3 is a stub until the Xcode command line tools are installed.
+    case missingPython
     case unreadable
+
+    /// What `/usr/bin/python3` prints when the command line tools are missing.
+    static func from(scannerMessage message: String) -> ScanFailure {
+        message.contains("xcrun: error") ? .missingPython : .scanner(message)
+    }
 
     func title(_ tr: Tr) -> String {
         switch self {
         case .scanner: return tr("The scanner stopped with an error", "El escáner se detuvo con un error")
         case .missingScript: return tr("The scanner could not start", "No se pudo iniciar el escáner")
+        case .missingPython: return tr("Python is missing", "Falta Python")
         case .unreadable: return tr("The scan results could not be read", "No se pudo leer el resultado del escaneo")
         }
     }
@@ -21,6 +29,9 @@ enum ScanFailure {
         switch self {
         case .scanner(let message): return message.split(whereSeparator: \.isNewline).last.map(String.init) ?? message
         case .missingScript: return tr("Scanner script not found", "No se encuentra el script del escáner")
+        case .missingPython:
+            return tr("Install the Xcode command line tools: run xcode-select --install in Terminal",
+                      "Instala las herramientas de línea de comandos de Xcode: ejecuta xcode-select --install en Terminal")
         case .unreadable:
             return tr("inventory.json does not have the expected format",
                       "inventory.json no tiene el formato esperado")
@@ -127,7 +138,7 @@ final class Store: ObservableObject {
             let result = message
             await MainActor.run {
                 self.isScanning = false
-                self.failure = result.map { .scanner($0) }
+                self.failure = result.map { ScanFailure.from(scannerMessage: $0) }
                 if result == nil {
                     self.load()
                     self.notifyIfChanged(quietly: !notify)
