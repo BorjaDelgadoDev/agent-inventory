@@ -13,5 +13,6 @@ merging it publishes the release with that section as its notes.
 - **Find out which copy wins:** when a skill exists twice, Duplicates says which copy each agent uses, and warns you when two agents use copies that differ.
 - **Notice every change:** each scan is compared with the previous one, with a notification when something is added or removed and a timeline of the last 30 changes.
 - **Tells you when Python is missing** (#10): on a Mac without the Xcode command line tools, the panel says how to install them.
+- **Its version at the bottom of the panel** (#10): next to Quit, so you can tell which one you have when you report a bug.
 - **Read-only and local:** it never changes your configuration, stores no secrets and makes no network requests.
 - **Download it, or install it with Homebrew:** a disk image for Apple silicon and Intel Macs, and `brew install --cask borjadelgadodev/tap/agent-inventory`.
