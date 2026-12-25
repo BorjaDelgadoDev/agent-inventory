@@ -244,10 +244,17 @@ struct PanelFooter: View {
     @Environment(\.tr) private var tr
     let text: String
 
+    /// The bundle's version, for bug reports. A binary run outside the bundle, as `swift run` does, has none.
+    private static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+
     var body: some View {
         HStack {
             Text(text)
             Spacer()
+            if let version = Self.version {
+                Text(version)
+                    .help(tr("Agent Inventory version", "Versión de Agent Inventory"))
+            }
             Button(tr("Quit", "Salir")) { NSApplication.shared.terminate(nil) }
                 .buttonStyle(GhostButtonStyle())
         }

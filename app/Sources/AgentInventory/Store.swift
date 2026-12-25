@@ -10,9 +10,12 @@ enum ScanFailure {
     case missingPython
     case unreadable
 
-    /// What `/usr/bin/python3` prints when the command line tools are missing.
+    /// What `/usr/bin/python3` prints without the command line tools: "No developer tools were found" on a Mac that
+    /// never had them, "xcrun: error" when their path broke, after a macOS update for example.
+    static let missingPythonMarkers = ["xcrun: error", "No developer tools were found"]
+
     static func from(scannerMessage message: String) -> ScanFailure {
-        message.contains("xcrun: error") ? .missingPython : .scanner(message)
+        missingPythonMarkers.contains { message.localizedCaseInsensitiveContains($0) } ? .missingPython : .scanner(message)
     }
 
     func title(_ tr: Tr) -> String {

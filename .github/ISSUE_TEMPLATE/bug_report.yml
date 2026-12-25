@@ -45,10 +45,13 @@ body:
     validations:
       required: true
   - type: input
-    id: commit
+    id: version
     attributes:
-      label: Commit you installed
-      description: "Run `git rev-parse --short HEAD` in the folder you cloned."
+      label: Agent Inventory version
+      description: "It shows at the bottom of the panel, next to Quit. If you built it from source, also run `git rev-parse --short HEAD` in its folder."
+      placeholder: "0.1.0"
+    validations:
+      required: true
   - type: textarea
     id: error
     attributes:
