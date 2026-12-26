@@ -6,7 +6,7 @@ merging it publishes the release with that section as its notes.
 
 ## Unreleased
 
-- **A broken or hostile project can no longer block your scans** (#13): a crafted configuration file in a cloned project could leave the scanner running forever. Those files no longer slow it down, and any scan that takes over 5 minutes is stopped and says so in the panel.
+- **A broken or hostile project can no longer leave a scan running forever** (#13): a crafted configuration file in a cloned project could hang the scanner or use up your Mac's memory. The known cases are fixed, and the app stops any scan that takes over 5 minutes and tells you in the panel.
 
 ## 0.1.0
 

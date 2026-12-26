@@ -178,7 +178,7 @@ class HostileProjectTest(unittest.TestCase):
         self.assertEqual(["kept"], [m["name"] for m in self.run_scan()["mcp"]])
 
     def test_huge_numbers(self):
-        # Every file that read_json and read_jsonc take from a project.
+        # Files that go through read_json and read_jsonc.
         huge = '{"n": ' + "1" * 5000000 + "}"
         for name in (".mcp.json", ".claude/settings.json", ".claude/settings.local.json",
                      ".cursor/mcp.json", ".gemini/settings.json", "opencode.json"):
@@ -191,6 +191,18 @@ class HostileProjectTest(unittest.TestCase):
         self.write("projects/new/.mcp.json", {"mcpServers": {f"s{n}": {} for n in range(50000)}})
         latest = self.run_scan()["changes"][0]
         self.assertEqual((0, 50000), (len(latest["added"]), len(latest["found"])))
+
+    def test_long_hook_texts_are_not_repeated_in_full(self):
+        def config(end):
+            return {"hooks": {event * 100000: [{"matcher": "m" * 100000 + end, "hooks": [{}] * 200}]
+                              for event in "ab"}}
+        self.write("projects/repo/.claude/settings.json", config("x"))
+        self.assertEqual(400, len(self.run_scan()["hooks"]))
+        self.assertLess((self.out / "inventory.json").stat().st_size, 2000000)
+        # A change in the part that was cut still counts as one.
+        self.write("projects/repo/.claude/settings.json", config("y"))
+        latest = self.run_scan()["changes"][0]
+        self.assertEqual((2, 2), (len(latest["added"]), len(latest["removed"])))
 
     def test_links_to_devices_and_too_long_names(self):
         (self.repo / ".mcp.json").symlink_to("/dev/zero")

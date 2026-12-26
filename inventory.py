@@ -25,6 +25,7 @@ OUT = HERE
 ID_FORMAT = 2  # Bump when the ids compared between scans change.
 MAX_BYTES = 50 * 1024 * 1024  # Far above any real config file.
 MAX_INT_DIGITS = 4300  # The limit newer versions of Python apply by default.
+MAX_LABEL = 500  # Characters kept of a text that is repeated in many rows.
 DEFAULT_SKILL_BUDGET = 0.01  # Claude Code's default skillListingBudgetFraction.
 CLAUDE = HOME / ".claude"
 
@@ -468,13 +469,22 @@ def text_hash(text):
     return hashlib.sha1(str(text).encode("utf-8", "replace")).hexdigest()[:8]
 
 
+def shorten(text):
+    """A text cut to MAX_LABEL. The hash keeps two long ones apart and notices a change in what was cut."""
+    text = str(text)
+    return text if len(text) <= MAX_LABEL else f"{text[:MAX_LABEL]}… {text_hash(text)}"
+
+
 def flatten_hooks(data, source):
+    # Each hook repeats its event and matcher: uncut, a small file with long ones would fill the memory.
     rows = []
     for event, groups in as_dict(data.get("hooks")).items():
+        event = shorten(event)
         for g in map(as_dict, as_list(groups)):
+            matcher = shorten(g.get("matcher", ""))
             for h in map(as_dict, as_list(g.get("hooks"))):
                 rows.append({
-                    "event": event, "matcher": str(g.get("matcher", "")),
+                    "event": event, "matcher": matcher,
                     "type": str(h.get("type", "")),
                     # Never the text: it can carry tokens. The hash is enough to notice changes.
                     "hash": text_hash(h.get("command") or h.get("prompt") or ""),

@@ -38,8 +38,8 @@ enum ScanFailure {
             return tr("Install the Xcode command line tools: run xcode-select --install in Terminal",
                       "Instala las herramientas de línea de comandos de Xcode: ejecuta xcode-select --install en Terminal")
         case .timedOut:
-            return tr("It was stopped. A file in one of your projects may be blocking it",
-                      "Se ha detenido. Puede que lo bloquee un archivo de uno de tus proyectos")
+            return tr("It was stopped after 5 minutes. A project or a folder it reads may be slowing it down",
+                      "Se detuvo a los 5 minutos. Puede que lo frene un proyecto o una carpeta que lee")
         case .unreadable:
             return tr("inventory.json does not have the expected format",
                       "inventory.json no tiene el formato esperado")
