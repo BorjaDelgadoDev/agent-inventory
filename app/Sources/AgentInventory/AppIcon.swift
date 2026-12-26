@@ -1,34 +1,50 @@
 import AppKit
 import SwiftUI
 
+/// Which copy of the app this is. Releases carry `releaseID`; any other build (`build-app.sh` without
+/// `VARIANT=release`, or `swift run`) is the dev copy, with its own name, data folder and DEV mark, so it can run
+/// next to the installed app without mixing their data.
+enum BuildVariant {
+    static let releaseID = "dev.agent-inventory.app"
+    static let isDev = Bundle.main.bundleIdentifier != releaseID
+    static let name = isDev ? "Agent Inventory Dev" : "Agent Inventory"
+    static let dataFolder = isDev ? "AgentInventory Dev" : "AgentInventory"
+}
+
 /// Two agents, a terminal and the inventory that keeps track of them: a clipboard with a face and a tick for a
 /// mouth. The menu bar shows only the clipboard.
 ///
 /// Drawn in code so the menu bar, the panel and the bundle icon share one source.
 /// `scripts/build-app.sh` compiles this file with `scripts/make-icon.swift` to write `AppIcon.icns`.
 enum AppIcon {
-    /// Single-colour version for the menu bar. macOS tints it to match the bar.
+    /// Single-colour version for the menu bar. macOS tints it to match the bar. The dev copy adds "DEV" after the
+    /// glyph, to tell the two icons apart when both run.
     static let menuBar: NSImage = {
-        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
+        let label = BuildVariant.isDev ? NSAttributedString(string: "DEV", attributes: [
+            .font: NSFont.systemFont(ofSize: 9, weight: .bold), .foregroundColor: NSColor.black]) : nil
+        let width = 18 + (label.map { ceil($0.size().width) + 3 } ?? 0)
+        let image = NSImage(size: NSSize(width: width, height: 18), flipped: true) { _ in
             guard let context = NSGraphicsContext.current?.cgContext else { return false }
             drawGlyph(in: context)
+            if let label { label.draw(at: CGPoint(x: 21, y: (18 - label.size().height) / 2)) }
             return true
         }
         image.isTemplate = true
         // For VoiceOver: MenuBarExtra does not pass `accessibilityLabel` on to the menu bar button.
-        image.accessibilityDescription = "Agent Inventory"
+        image.accessibilityDescription = BuildVariant.name
         return image
     }()
 
     /// Full-colour version for the panel header.
     static let tile = NSImage(size: NSSize(width: 100, height: 100), flipped: true) { _ in
         guard let context = NSGraphicsContext.current?.cgContext else { return false }
-        drawTile(in: context)
+        drawTile(in: context, dev: BuildVariant.isDev)
         return true
     }
 
-    /// Draws the colour icon on a 100 × 100 grid with the origin at the top left.
-    static func drawTile(in context: CGContext) {
+    /// Draws the colour icon on a 100 × 100 grid with the origin at the top left. `dev` adds a DEV band at the
+    /// bottom, for the dev copy's bundle icon and panel header.
+    static func drawTile(in context: CGContext, dev: Bool = false) {
         let tile = CGPath(roundedRect: CGRect(x: 0.5, y: 0.5, width: 99, height: 99),
                           cornerWidth: 22.5, cornerHeight: 22.5, transform: nil)
         context.addPath(tile)
@@ -67,6 +83,22 @@ enum AppIcon {
         context.setLineWidth(3.2)
         context.addLines(between: [CGPoint(x: 63, y: 74.5), CGPoint(x: 66.5, y: 78), CGPoint(x: 72, y: 73.2)])
         context.strokePath()
+
+        if dev { drawDevBand(in: context) }
+    }
+
+    /// A warning-coloured pill with "DEV" under the drawing, inside the tile.
+    private static func drawDevBand(in context: CGContext) {
+        context.setFillColor(color(Theme.warning))
+        fillRounded(CGRect(x: 32, y: 86, width: 36, height: 10), radius: 5, in: context)
+        let label = NSAttributedString(string: "DEV", attributes: [
+            .font: NSFont.systemFont(ofSize: 7.5, weight: .heavy), .foregroundColor: NSColor(Theme.background)])
+        let size = label.size()
+        NSGraphicsContext.saveGraphicsState()
+        // The context's origin is at the top left, as the text drawing expects with `flipped: true`.
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
+        label.draw(at: CGPoint(x: 50 - size.width / 2, y: 91 - size.height / 2))
+        NSGraphicsContext.restoreGraphicsState()
     }
 
     /// Draws the menu bar glyph on an 18 × 18 grid with the origin at the top left. Its edges sit on whole

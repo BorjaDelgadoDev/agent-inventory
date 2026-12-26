@@ -123,7 +123,7 @@ struct PanelHeader: View {
                 .frame(width: 36, height: 36)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text("Agent Inventory").font(.system(size: 15, weight: .semibold))
+                Text(BuildVariant.name).font(.system(size: 15, weight: .semibold))
                 ScanStatus(store: store)
             }
             Spacer()

@@ -23,10 +23,13 @@ cd agent-inventory
 | --- | --- |
 | Run the tests | `/usr/bin/python3 -m unittest discover -s tests` |
 | Compile the app | `swift build --package-path app` |
-| Build, install and open it | `./scripts/install.sh` |
+| Build the dev copy and open it | `./scripts/run-dev.sh` |
 | Run only the scanner | `/usr/bin/python3 -I inventory.py --out build/scan` |
 
-The app uses the copy of `inventory.py` inside its bundle, so run `install.sh` again after changing the scanner.
+`run-dev.sh` builds "Agent Inventory Dev", closes the copy already open and opens the new one. It has DEV in the
+menu bar and keeps its data in `~/Library/Application Support/AgentInventory Dev/`, so it runs next to the app you
+use without touching its data. It also runs the repo's `inventory.py` instead of the bundled copy, so a change to the
+scanner shows up when you press Scan, without building again. `install.sh` builds and installs the real app instead.
 
 ## How it fits together
 

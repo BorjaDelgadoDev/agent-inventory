@@ -21,7 +21,8 @@ case "$(xcode-select -p)" in
       fail "building needs Xcode with this SDK. Install Xcode, or download the app from the releases page." ;;
 esac
 
-"$ROOT/scripts/build-app.sh"
+# The release copy: whoever installs from source wants the app itself, not the dev copy.
+VARIANT=release "$ROOT/scripts/build-app.sh"
 
 # Close the copy being replaced and one opened from build/, or two icons would stay in the menu bar.
 for app in "$DEST" "$OLD_DEST" "$ROOT/build/Agent Inventory.app"; do
