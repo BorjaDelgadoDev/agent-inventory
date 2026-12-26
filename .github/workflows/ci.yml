@@ -19,7 +19,10 @@ jobs:
       - name: Test the scanner with the macOS Python
         run: /usr/bin/python3 -m unittest discover -s tests -v
       - name: Check the scripts
-        run: sh -n scripts/build-app.sh && sh -n scripts/install.sh && sh -n scripts/make-cask.sh && sh -n scripts/make-dmg.sh
+        run: sh -n scripts/build-app.sh && sh -n scripts/install.sh && sh -n scripts/make-cask.sh && sh -n scripts/make-dmg.sh && sh -n scripts/run-dev.sh
       # Universal, as releases are, so a change that breaks the Intel build shows up here.
       - name: Build and install the app
         run: ARCHS="arm64 x86_64" INSTALL_DIR="$RUNNER_TEMP/Applications" ./scripts/install.sh --no-open
+      # The dev copy is what build-app.sh and run-dev.sh build by default; this Mac's architecture is enough.
+      - name: Build the dev copy
+        run: ./scripts/build-app.sh

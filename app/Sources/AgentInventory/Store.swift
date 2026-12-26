@@ -60,7 +60,7 @@ final class Store: ObservableObject {
 
     private let dataDir: URL = FileManager.default
         .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("AgentInventory", isDirectory: true)
+        .appendingPathComponent(BuildVariant.dataFolder, isDirectory: true)
     private var timer: Timer?
     static let scanInterval: TimeInterval = 30 * 60
     private let seenKey = "lastNotifiedChange"
@@ -158,7 +158,7 @@ final class Store: ObservableObject {
         UserDefaults.standard.set(latest.when, forKey: seenKey)
         if quietly { return }
         let content = UNMutableNotificationContent()
-        content.title = "Agent Inventory"
+        content.title = BuildVariant.name
         content.body = latest.summary(Tr.current)
         UNUserNotificationCenter.current().add(
             UNNotificationRequest(identifier: latest.when, content: content, trigger: nil))

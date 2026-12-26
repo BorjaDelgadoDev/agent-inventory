@@ -21,18 +21,34 @@ Two pieces that only talk through JSON files:
   - `ItemViews.swift`: lists of agents and subagents, commands, plugins, hooks, MCP servers and CLI tools.
   - `Language.swift`: interface language (`Tr`) and settings menu.
   - `AppIcon.swift`: the icon (two agents, a terminal and an inventory with a face), drawn in code. The panel header,
-    the bundle icon and the menu bar use it; the menu bar shows only the inventory.
+    the bundle icon and the menu bar use it; the menu bar shows only the inventory. `BuildVariant` says whether
+    this is the release or the dev copy.
   - `Theme.swift`: shared colours and components, including `HostTile`. `Host` (in `Model.swift`) groups skill folders
     by agent.
   - `Logos.swift`: what `HostTile` shows for an agent, `AgentIcons` and the SVG path reader.
-- `scripts/build-app.sh`: compiles, assembles `build/Agent Inventory.app`, copies `inventory.py` into it, generates
+- `scripts/build-app.sh`: compiles, assembles the app in `build/`, copies `inventory.py` into it, generates
   `AppIcon.icns` (compiling `scripts/make-icon.swift` with `AppIcon.swift`, `Theme.swift` and `Logos.swift`) and
   `Info.plist` (which holds the version), and signs ad hoc. `ARCHS="arm64 x86_64"` builds a universal binary, as
-  releases and CI do.
+  releases and CI do. By default it builds the dev copy; `VARIANT=release` builds the real one (see below).
+- `scripts/run-dev.sh`: builds the dev copy, closes the one running and opens it with `AGENT_INVENTORY_SCRIPT`
+  pointing to the repo's `inventory.py`.
 - `scripts/make-dmg.sh`: packs the app into a disk image with a link to `/Applications`.
 - `scripts/make-cask.sh`: prints the Homebrew cask for a version and the SHA-256 of its zip.
 
 The app keeps its data in `~/Library/Application Support/AgentInventory/`.
+
+There are two copies of the app, so a developer can run the one they build next to the one they use:
+
+| | Release | Dev |
+| --- | --- | --- |
+| Built by | `VARIANT=release build-app.sh` (releases, `install.sh`, CI) | `build-app.sh`, `run-dev.sh`, CI |
+| Bundle | `build/Agent Inventory.app`, `dev.agent-inventory.app` | `build/Agent Inventory Dev.app`, `dev.agent-inventory.app.dev` |
+| Data | `AgentInventory/` | `AgentInventory Dev/` |
+| Looks | as always | "Agent Inventory Dev" in the header, DEV in the menu bar and the icon |
+
+The app decides at run time from its bundle id (`BuildVariant` in `AppIcon.swift`): only `dev.agent-inventory.app` is
+the release copy, so `swift run`, which has no bundle, is the dev one. The release id is also in `build-app.sh` and
+in the cask's `uninstall quit`; change them together.
 
 ## Commands
 
@@ -83,7 +99,7 @@ The app is signed ad hoc, not notarized: macOS blocks the first launch of a down
 Anyway, and the README explains it. The cask must not remove the quarantine attribute to skip that step.
 
 The app uses the copy of `inventory.py` inside the bundle: after changing the script, run `build-app.sh` again or start
-the binary with `AGENT_INVENTORY_SCRIPT` pointing to the one in the repo.
+the app with `AGENT_INVENTORY_SCRIPT` pointing to the one in the repo, as `run-dev.sh` does.
 
 ## Scanner rules
 
