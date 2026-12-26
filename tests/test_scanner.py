@@ -172,6 +172,38 @@ class HostileProjectTest(unittest.TestCase):
         self.write("projects/repo/.mcp.json", "[" * 100000 + "]" * 100000)
         self.run_scan()
 
+    def test_unclosed_string_full_of_quotes(self):
+        self.write("projects/repo/opencode.json", '"' + '\\"' * 500000)
+        self.write("projects/repo/.mcp.json", {"mcpServers": {"kept": {"command": "x"}}})
+        self.assertEqual(["kept"], [m["name"] for m in self.run_scan()["mcp"]])
+
+    def test_huge_numbers(self):
+        # Files that go through read_json and read_jsonc.
+        huge = '{"n": ' + "1" * 5000000 + "}"
+        for name in (".mcp.json", ".claude/settings.json", ".claude/settings.local.json",
+                     ".cursor/mcp.json", ".gemini/settings.json", "opencode.json"):
+            self.write(f"projects/repo/{name}", huge)
+        self.write("projects/repo/opencode.jsonc", {"mcp": {"kept": {"command": ["x"], "timeout": 5000}}})
+        self.assertEqual(["kept"], [m["name"] for m in self.run_scan()["mcp"]])
+
+    def test_new_project_with_many_servers(self):
+        self.run_scan()  # Only a second scan compares ids.
+        self.write("projects/new/.mcp.json", {"mcpServers": {f"s{n}": {} for n in range(50000)}})
+        latest = self.run_scan()["changes"][0]
+        self.assertEqual((0, 50000), (len(latest["added"]), len(latest["found"])))
+
+    def test_long_hook_texts_are_not_repeated_in_full(self):
+        def config(end):
+            return {"hooks": {event * 100000: [{"matcher": "m" * 100000 + end, "hooks": [{}] * 200}]
+                              for event in "ab"}}
+        self.write("projects/repo/.claude/settings.json", config("x"))
+        self.assertEqual(400, len(self.run_scan()["hooks"]))
+        self.assertLess((self.out / "inventory.json").stat().st_size, 2000000)
+        # A change in the part that was cut still counts as one.
+        self.write("projects/repo/.claude/settings.json", config("y"))
+        latest = self.run_scan()["changes"][0]
+        self.assertEqual((2, 2), (len(latest["added"]), len(latest["removed"])))
+
     def test_links_to_devices_and_too_long_names(self):
         (self.repo / ".mcp.json").symlink_to("/dev/zero")
         (self.repo / "CLAUDE.md").symlink_to("x" * 300)

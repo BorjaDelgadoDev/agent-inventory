@@ -6,6 +6,8 @@ merging it publishes the release with that section as its notes.
 
 ## Unreleased
 
+- **A broken or hostile project can no longer leave a scan running forever** (#13): a crafted configuration file in a cloned project could hang the scanner or use up your Mac's memory. The known cases are fixed, and the app stops any scan that takes over 5 minutes and tells you in the panel.
+
 ## 0.1.0
 
 **See what each coding agent loads, from your menu bar.** The first release you can download.
