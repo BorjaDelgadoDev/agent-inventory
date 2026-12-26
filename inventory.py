@@ -24,6 +24,7 @@ HERE = Path(__file__).resolve().parent
 OUT = HERE
 ID_FORMAT = 2  # Bump when the ids compared between scans change.
 MAX_BYTES = 50 * 1024 * 1024  # Far above any real config file.
+MAX_INT_DIGITS = 4300  # The limit newer versions of Python apply by default.
 DEFAULT_SKILL_BUDGET = 0.01  # Claude Code's default skillListingBudgetFraction.
 CLAUDE = HOME / ".claude"
 
@@ -190,10 +191,21 @@ def read_file(path):
     return Path(path).read_bytes()
 
 
+def parse_int(text):
+    """int() takes quadratic time and Python 3.9 sets no limit: one huge number would hang the scan."""
+    if len(text) > MAX_INT_DIGITS:
+        raise ValueError("integer too long")
+    return int(text)
+
+
+def parse_json(text):
+    return json.loads(text, parse_int=parse_int)
+
+
 def read_json(path, kind=dict):
     """The file's content if it is of the expected type, otherwise an empty one."""
     try:
-        value = json.loads(read_file(path).decode("utf-8"))
+        value = parse_json(read_file(path).decode("utf-8"))
     except (OSError, ValueError, RecursionError):
         return kind()
     return value if isinstance(value, kind) else kind()
@@ -206,13 +218,14 @@ def read_jsonc(path):
     except (OSError, ValueError):
         return {}
     # Strings are matched first so that a URL inside one is not taken for a comment.
-    string = r'"(?:\\.|[^"\\])*"'
+    # The closing quote is optional: requiring it makes every quote of an unclosed string read to the end again.
+    string = r'"(?:\\.|[^"\\])*"?'
     clean = re.sub(string + r"|//[^\n]*|/\*[\s\S]*?(?:\*/|\Z)",
                    lambda m: m.group(0) if m.group(0)[0] == '"' else " ", text)
     clean = re.sub(string + r"|,(?=\s*[}\]])", lambda m: "" if m.group(0) == "," else m.group(0), clean)
     for candidate in (text, clean):
         try:
-            return as_dict(json.loads(candidate))
+            return as_dict(parse_json(candidate))
         except (ValueError, RecursionError):
             continue
     return {}
@@ -909,7 +922,8 @@ def track_changes(data):
             # What a place read for the first time holds (a project just opened, or a folder only a newer
             # scanner reads) was there before: it goes apart, so it doesn't look like an install.
             found = already_there(data, added, places_before(last, projects))
-            added = [i for i in added if i not in set(found)]
+            known = set(found)  # Outside the comprehension, which would build it again for every id.
+            added = [i for i in added if i not in known]
             if added or removed or found:
                 entry = {"when": data["generated"], "added": added, "removed": removed}
                 if found:

@@ -6,6 +6,8 @@ merging it publishes the release with that section as its notes.
 
 ## Unreleased
 
+- **A broken or hostile project can no longer block your scans** (#13): a crafted configuration file in a cloned project could leave the scanner running forever. Those files no longer slow it down, and any scan that takes over 5 minutes is stopped and says so in the panel.
+
 ## 0.1.0
 
 **See what each coding agent loads, from your menu bar.** The first release you can download.

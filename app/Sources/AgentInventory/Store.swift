@@ -8,6 +8,7 @@ enum ScanFailure {
     case missingScript
     /// macOS's python3 is a stub until the Xcode command line tools are installed.
     case missingPython
+    case timedOut
     case unreadable
 
     /// What `/usr/bin/python3` prints without the command line tools: "No developer tools were found" on a Mac that
@@ -23,6 +24,7 @@ enum ScanFailure {
         case .scanner: return tr("The scanner stopped with an error", "El escáner se detuvo con un error")
         case .missingScript: return tr("The scanner could not start", "No se pudo iniciar el escáner")
         case .missingPython: return tr("Python is missing", "Falta Python")
+        case .timedOut: return tr("The scan took too long", "El escaneo ha tardado demasiado")
         case .unreadable: return tr("The scan results could not be read", "No se pudo leer el resultado del escaneo")
         }
     }
@@ -35,6 +37,9 @@ enum ScanFailure {
         case .missingPython:
             return tr("Install the Xcode command line tools: run xcode-select --install in Terminal",
                       "Instala las herramientas de línea de comandos de Xcode: ejecuta xcode-select --install en Terminal")
+        case .timedOut:
+            return tr("It was stopped. A file in one of your projects may be blocking it",
+                      "Se ha detenido. Puede que lo bloquee un archivo de uno de tus proyectos")
         case .unreadable:
             return tr("inventory.json does not have the expected format",
                       "inventory.json no tiene el formato esperado")
@@ -63,6 +68,8 @@ final class Store: ObservableObject {
         .appendingPathComponent("AgentInventory", isDirectory: true)
     private var timer: Timer?
     static let scanInterval: TimeInterval = 30 * 60
+    /// Far above a normal scan. Without it, a scanner that hangs would block every later scan.
+    nonisolated static let scanTimeout: TimeInterval = 5 * 60
     private let seenKey = "lastNotifiedChange"
 
     /// Where the scanner script lives: bundled in the app, or the AGENT_INVENTORY_SCRIPT override.
@@ -94,7 +101,7 @@ final class Store: ObservableObject {
     /// Older than one scan interval, plus the time a scan may take.
     func isStale(now: Date) -> Bool {
         guard let date = inventory?.generatedDate else { return true }
-        return now.timeIntervalSince(date) > Self.scanInterval + 5 * 60
+        return now.timeIntervalSince(date) > Self.scanInterval + Self.scanTimeout
     }
 
     func load() {
@@ -118,36 +125,51 @@ final class Store: ObservableObject {
         failure = nil
         let out = dataDir.path
         Task.detached {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-            process.arguments = ["python3", "-I", script.path, "--out", out]
-            process.standardOutput = FileHandle.nullDevice
-            let errors = Pipe()
-            process.standardError = errors
-            var message: String?
-            do {
-                try process.run()
-                // Read before waiting: a full pipe would block the scanner forever.
-                let output = errors.fileHandleForReading.readDataToEndOfFile()
-                process.waitUntilExit()
-                if process.terminationStatus != 0 {
-                    let text = String(decoding: output, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-                    message = text.isEmpty ? "The scanner ended with code \(process.terminationStatus)"
-                        : String(text.suffix(4000))
-                }
-            } catch {
-                message = error.localizedDescription
-            }
-            let result = message
+            let result = Self.runScanner(script: script.path, out: out)
             await MainActor.run {
                 self.isScanning = false
-                self.failure = result.map { ScanFailure.from(scannerMessage: $0) }
+                self.failure = result
                 if result == nil {
                     self.load()
                     self.notifyIfChanged(quietly: !notify)
                 }
             }
         }
+    }
+
+    /// Runs the scanner to its end, or stops it after `timeout`. Returns why it failed, or nil.
+    nonisolated static func runScanner(script: String, out: String,
+                                       timeout: TimeInterval = scanTimeout) -> ScanFailure? {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        process.arguments = ["python3", "-I", script, "--out", out]
+        process.standardOutput = FileHandle.nullDevice
+        let errors = Pipe()
+        process.standardError = errors
+        // The semaphore records that the time limit, and not something else, ended the scanner.
+        let timedOut = DispatchSemaphore(value: 0)
+        let stop = DispatchWorkItem {
+            guard process.isRunning else { return }
+            timedOut.signal()
+            kill(process.processIdentifier, SIGKILL)
+        }
+        do {
+            try process.run()
+        } catch {
+            return .from(scannerMessage: error.localizedDescription)
+        }
+        DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: stop)
+        // Read before waiting: a full pipe would block the scanner forever.
+        let output = errors.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        stop.cancel()
+        if process.terminationReason == .uncaughtSignal, timedOut.wait(timeout: .now()) == .success {
+            return .timedOut
+        }
+        guard process.terminationStatus != 0 else { return nil }
+        let text = String(decoding: output, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        return .from(scannerMessage: text.isEmpty ? "The scanner ended with code \(process.terminationStatus)"
+            : String(text.suffix(4000)))
     }
 
     /// `quietly` only marks the last change as seen, so a later scan doesn't announce it as new.
