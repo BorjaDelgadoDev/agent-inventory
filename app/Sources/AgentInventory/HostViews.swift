@@ -120,6 +120,10 @@ struct HostDetailView: View {
         if group.owner.hasPrefix("~") || group.owner.hasPrefix("/") {
             return tr("Folder named in skills.json", "Carpeta indicada en skills.json")
         }
+        // The owner is the same for ~/.agents and for the .agents of a project, so it cannot name either.
+        if group.owner == "Shared folder ~/.agents" {
+            return tr("Folder shared by several agents", "Carpeta compartida entre agentes")
+        }
         return tr("Folder of ", "Carpeta de ") + tr.value(group.owner)
     }
 
