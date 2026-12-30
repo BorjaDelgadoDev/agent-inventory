@@ -162,13 +162,20 @@ struct Host: Identifiable {
     var isSharedFolder: Bool { name == "Shared folder ~/.agents" }
 }
 
+/// How many items of a kind an agent can use: the ones in every session and the ones inside projects.
+struct ItemCount {
+    let general: Int
+    let inProjects: Int
+    var total: Int { general + inProjects }
+}
+
 /// Skills an agent reads from a folder of another agent, or from a shared one.
 struct BorrowedSkills: Identifiable {
     let owner: String
     let inProjects: Bool
     let skills: [Inventory.Skill]
 
-    var id: String { "\(owner)|\(inProjects)" }
+    var id: String { "\(owner)|\(inProjects)|\(folder)" }
     /// "~/.claude/skills", or ".claude/skills" inside projects.
     var folder: String {
         guard let path = skills.first?.path else { return "" }
@@ -180,7 +187,7 @@ struct BorrowedSkills: Identifiable {
 
 extension Inventory.Clash.Copy {
     /// In a folder of the home, not inside a project.
-    var isGlobal: Bool { folder.hasPrefix("~") }
+    var isGlobal: Bool { folder.hasPrefix("~") || folder.hasPrefix("/") }
     /// The file itself, so that linked folders count as one copy.
     var realPath: String { path.map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path } ?? folder }
 }
@@ -193,6 +200,11 @@ extension Inventory.Change {
 }
 
 extension Inventory.Skill {
+    /// The folder that holds the skill's own folder.
+    var parentFolder: String {
+        guard let path else { return "" }
+        return URL(fileURLWithPath: path).deletingLastPathComponent().deletingLastPathComponent().path
+    }
     /// Stable identity for lists: the file, or origin and name when there is no path.
     var key: String { path ?? "\(origin)/\(name)" }
     /// The file behind any links, to tell one skill seen from two folders from two copies.
@@ -202,6 +214,10 @@ extension Inventory.Skill {
 extension Inventory {
     /// Antigravity CLI has a skill folder of its own and one it shares with the desktop app.
     static let antigravity = "Antigravity CLI", antigravityShared = "Antigravity CLI (shared)"
+    /// The skills a skills.json names, wherever they are. The project ones add " · projects".
+    static let antigravityDeclared = "Antigravity CLI (declared)"
+
+    static func isDeclared(_ key: String) -> Bool { key.hasPrefix(antigravityDeclared) }
 
     /// The CLI from `TOOLS` that gives each host's version.
     private static let hostTools = [
@@ -246,7 +262,8 @@ extension Inventory {
     /// Grok Build keeps its skills in ~/.cursor, so the scanner files it under Cursor.
     /// The panel uses the name of the app that is really installed.
     func displayName(of host: String) -> String {
-        host == "Cursor" && app(of: host)?.name == "Grok Build" ? "Grok Build" : host
+        if Self.isDeclared(host) { return Self.antigravity }
+        return host == "Cursor" && app(of: host)?.name == "Grok Build" ? "Grok Build" : host
     }
 
     /// Hosts with skills, an installed CLI or a desktop app, Claude Code first, then by size.
@@ -254,7 +271,7 @@ extension Inventory {
         var own: [String: [Skill]] = [:]
         var builtIn: [String: [Skill]] = [:]
         var project: [String: [Skill]] = [:]
-        for (key, list) in skills {
+        for (key, list) in skills where !Self.isDeclared(key) {
             if let host = Self.projectHost(key) {
                 project[host, default: []] += list
             } else if let host = Self.builtInHost(key) {
@@ -301,12 +318,36 @@ extension Inventory {
     func borrowedSkills(of host: Host) -> [BorrowedSkills] {
         guard let agent = reads?.keys.first(where: { displayName(of: $0) == host.name }) else { return [] }
         var seen = Set(host.allSkills.map(\.realPath))
-        return (reads?[agent] ?? []).compactMap { key in
-            let owner = Self.projectHost(key) ?? key
-            guard owner != agent, Self.builtInHost(key) == nil, key != Self.antigravityShared else { return nil }
-            let new = (skills[key] ?? []).filter { !$0.origin.hasPrefix("plugin: ") && seen.insert($0.realPath).inserted }
-            return new.isEmpty ? nil : BorrowedSkills(owner: owner, inProjects: Self.projectHost(key) != nil, skills: new)
+        let keys = (reads?[agent] ?? []).filter {
+            (Self.projectHost($0) ?? $0) != agent && Self.builtInHost($0) == nil && $0 != Self.antigravityShared
         }
+        // Global folders claim their files first: a project's skills.json can name one of them, and its skills
+        // still load in every session.
+        var new: [String: [Skill]] = [:]
+        for key in keys.filter({ Self.projectHost($0) == nil }) + keys.filter({ Self.projectHost($0) != nil }) {
+            new[key] = (skills[key] ?? []).filter { !$0.origin.hasPrefix("plugin: ") && seen.insert($0.realPath).inserted }
+        }
+        return keys.flatMap { key -> [BorrowedSkills] in
+            let inProjects = Self.projectHost(key) != nil
+            let list = new[key] ?? []
+            guard Self.isDeclared(key) else {
+                return list.isEmpty ? [] : [BorrowedSkills(owner: Self.projectHost(key) ?? key, inProjects: inProjects, skills: list)]
+            }
+            // A skills.json can name several folders: one row each, shared by the projects that use the same one.
+            let rows = list.map { BorrowedSkills(owner: owner(of: $0.parentFolder), inProjects: inProjects, skills: [$0]) }
+            return Dictionary(grouping: rows, by: \.id).sorted { $0.key < $1.key }.map { _, group in
+                BorrowedSkills(owner: group[0].owner, inProjects: inProjects, skills: group.flatMap(\.skills))
+            }
+        }
+    }
+
+    /// Whose a folder named by a skills.json is: the host that lists it, or else the folder itself.
+    private func owner(of folder: String) -> String {
+        let listing = skills.first { key, list in
+            !Self.isDeclared(key) && list.contains { $0.parentFolder == folder }
+        }
+        guard let key = listing?.key else { return (folder as NSString).abbreviatingWithTildeInPath }
+        return Self.projectHost(key) ?? key
     }
 
     /// Claude Code's agents that a host loads too. Not the ones of plugins: no docs say others read those.
@@ -327,6 +368,25 @@ extension Inventory {
 
     /// The servers one host loads, by the name the panel gives it.
     func mcp(of host: String) -> [Mcp] { mcp.filter { displayName(of: $0.agent ?? "Claude Code") == host } }
+
+    /// The counts below include what a host reads from other agents' folders.
+    func skillCount(of host: Host) -> ItemCount {
+        let borrowed = borrowedSkills(of: host)
+        return ItemCount(general: borrowed.filter { !$0.inProjects }.reduce(host.skills.count) { $0 + $1.skills.count },
+                         inProjects: borrowed.filter(\.inProjects).reduce(host.projectSkills.count) { $0 + $1.skills.count })
+    }
+
+    func agentCount(of host: Host) -> ItemCount {
+        let all = agents(of: host.name) + borrowedAgents(of: host)
+        let inProjects = all.filter(\.isFromProject).count
+        return ItemCount(general: all.count - inProjects, inProjects: inProjects)
+    }
+
+    func mcpCount(of host: Host) -> ItemCount {
+        let all = mcp(of: host.name)
+        let inProjects = all.filter { !($0.project ?? "").isEmpty }.count
+        return ItemCount(general: all.count - inProjects, inProjects: inProjects)
+    }
 
     /// What the overview lists as installed: every host but the shared folder.
     var agentHosts: [Host] { hosts.filter { !$0.isSharedFolder } }

@@ -145,6 +145,11 @@ the app with `AGENT_INVENTORY_SCRIPT` pointing to the one in the repo, as `run-d
   agents would be listed as its own. Its paths come from the docs (December 2026); the ones for MCP servers, project
   agents and built-in skills (`builtin/skills`) were checked with version 1.5.32. Its guide says the agent's
   configuration chooses which built-in skills it mounts, so their count and tokens are a maximum.
+- Antigravity also loads the skills that a `skills.json` names: `~/.gemini/config/skills.json` and each project's
+  `.agents/skills.json` (antigravity.google/docs/customization-discovery, December 2026). The scanner files them under
+  `Antigravity CLI (declared)` (and ` · projects`), which are not folders: the app shows them in "Also reads" under the
+  folder they sit in, and `ids()` leaves out the ones already counted in another folder. The guide bundled with `agy`
+  puts the global manifest below the built-in skills; the scanner follows the web docs, which put it above `~/.agents`.
 - Which agents are installed is decided before running any `--version`: some tools create their folder (`~/.gemini`,
   `~/.codex`) on launch and would look installed because of the scan itself.
 - An app opened from Finder, the Dock or as a login item does not inherit the terminal's environment (`open` run from the
