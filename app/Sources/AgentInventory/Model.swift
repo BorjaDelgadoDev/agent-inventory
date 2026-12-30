@@ -89,6 +89,14 @@ struct Inventory: Decodable {
         let matcher: String?
         let type: String?
         let source: String?
+        /// Whose file it is in; nil for Claude Code's.
+        let agent: String?
+        let file: String?
+        /// Empty for a hook of every session.
+        let project: String?
+        let enabled: Bool?
+
+        var isFromProject: Bool { source?.hasPrefix("project: ") == true }
     }
     struct Mcp: Decodable {
         let name: String
@@ -135,10 +143,15 @@ struct Inventory: Decodable {
     let reads: [String: [String]]?
     /// Agents that also load the ones of Claude Code, general and per project.
     let claudeAgentsReaders: [String]?
+    /// Agents that also run the hooks in Claude Code's settings, general and per project.
+    let claudeHooksReaders: [String]?
+    /// Whose files the scanner reads for "agents", "mcp" and "hooks". Missing in older scans.
+    let covers: [String: [String]]?
 
     enum CodingKeys: String, CodingKey {
         case generated, config, skills, agents, commands, plugins, duplicates, hooks, mcp, tools, apps, changes
         case clashes, reads, claudeAgentsReaders = "claude_agents_readers"
+        case covers, claudeHooksReaders = "claude_hooks_readers"
     }
 
     var claudeSkillTokens: Int { skills["Claude Code"]?.reduce(0) { $0 + $1.tokens } ?? 0 }
@@ -356,6 +369,16 @@ extension Inventory {
         return agents.filter { $0.agent == nil && ($0.source == "user" || $0.isFromProject) }
     }
 
+    /// Claude Code's hooks that a host runs too. Not the ones of plugins or of ~/.claude/settings.local.json: the
+    /// docs only name the other settings files.
+    func borrowedHooks(of host: Host) -> [Hook] {
+        guard (claudeHooksReaders ?? []).contains(where: { displayName(of: $0) == host.name }) else { return [] }
+        return hooks.filter { $0.agent == nil && ($0.source == "settings.json" || $0.isFromProject) }
+    }
+
+    /// The hooks in one host's own files.
+    func hooks(of host: String) -> [Hook] { hooks.filter { displayName(of: $0.agent ?? "Claude Code") == host } }
+
     /// The agents defined in one host's own folders.
     func agents(of host: String) -> [Agent] {
         agents.filter { displayName(of: $0.agent ?? "Claude Code") == host }
@@ -369,22 +392,29 @@ extension Inventory {
     /// The servers one host loads, by the name the panel gives it.
     func mcp(of host: String) -> [Mcp] { mcp.filter { displayName(of: $0.agent ?? "Claude Code") == host } }
 
-    /// The counts below include what a host reads from other agents' folders.
+    /// The counts below include what a host reads from other agents' folders. Nil for a kind the scanner does
+    /// not read for that host: it may have some.
     func skillCount(of host: Host) -> ItemCount {
         let borrowed = borrowedSkills(of: host)
         return ItemCount(general: borrowed.filter { !$0.inProjects }.reduce(host.skills.count) { $0 + $1.skills.count },
                          inProjects: borrowed.filter(\.inProjects).reduce(host.projectSkills.count) { $0 + $1.skills.count })
     }
 
-    func agentCount(of host: Host) -> ItemCount {
-        let all = agents(of: host.name) + borrowedAgents(of: host)
-        let inProjects = all.filter(\.isFromProject).count
-        return ItemCount(general: all.count - inProjects, inProjects: inProjects)
+    func agentCount(of host: Host) -> ItemCount? {
+        count(agents(of: host.name) + borrowedAgents(of: host), "agents", host, inProject: \.isFromProject)
     }
 
-    func mcpCount(of host: Host) -> ItemCount {
-        let all = mcp(of: host.name)
-        let inProjects = all.filter { !($0.project ?? "").isEmpty }.count
+    func mcpCount(of host: Host) -> ItemCount? {
+        count(mcp(of: host.name), "mcp", host) { !($0.project ?? "").isEmpty }
+    }
+
+    func hookCount(of host: Host) -> ItemCount? {
+        count(hooks(of: host.name) + borrowedHooks(of: host), "hooks", host, inProject: \.isFromProject)
+    }
+
+    private func count<T>(_ all: [T], _ kind: String, _ host: Host, inProject: (T) -> Bool) -> ItemCount? {
+        if let covers, !(covers[kind] ?? []).contains(where: { displayName(of: $0) == host.name }) { return nil }
+        let inProjects = all.filter(inProject).count
         return ItemCount(general: all.count - inProjects, inProjects: inProjects)
     }
 

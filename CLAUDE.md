@@ -120,7 +120,7 @@ the app with `AGENT_INVENTORY_SCRIPT` pointing to the one in the repo, as `run-d
 - The format of the ids from `ids()` (`Skill · host · name`, etc.) is what gets compared between scans. Changing it
   makes the next scan report everything as removed and added, unless saved ids are converted when they are read, as
   `english_id()` does with the Spanish words of the first versions.
-- `last.json` also keeps `sources`: the skill folders, the `AGENT_MCP` files, the `AGENT_AGENTS` folders and the projects
+- `last.json` also keeps `sources`: the skill folders, the `AGENT_MCP` and `AGENT_HOOKS` files, the `AGENT_AGENTS` folders and the projects
   the scanner has read, even if empty. What shows up in one that is not there (skills, agents, hooks and MCP servers of a
   project just opened, for example) goes to `found` in `changes.json`, not to `added`, and does not notify. The skills
   of a new plugin do go to `added`.
@@ -140,6 +140,11 @@ the app with `AGENT_INVENTORY_SCRIPT` pointing to the one in the repo, as `run-d
   (December 2026); Cursor's are now Grok Build's, with the same files. OpenCode 2 keeps them in `mcp.servers` but still
   loads the ones right under `mcp` (checked with `opencode debug config`): both places are read. Codex's (TOML) are not
   read.
+- `AGENT_HOOKS` and `AGENT_HOOK_DIRS` say which files and folders hold the hooks of Grok Build (`Cursor`, including
+  `~/.grok/hooks/*.json` and `<project>/.grok/hooks/*.json`) and Antigravity, from their docs (December 2026).
+  Claude Code's rows carry no `agent` key. The Grok Build app also runs the ones in Claude Code's settings unless the
+  user turns off third-party imports (`CLAUDE_HOOKS_READERS`); the app shows them in "Also reads", since the scanner
+  does not read that setting.
 - Antigravity CLI (`agy`) replaced Gemini CLI for personal Google accounts in June 2026. It is only added to the lists if
   `~/.gemini/antigravity-cli` exists, because it shares `.agents` with others and, without that folder, a project's
   agents would be listed as its own. Its paths come from the docs (December 2026); the ones for MCP servers, project

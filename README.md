@@ -60,20 +60,20 @@ Requires Xcode: with the macOS 27 SDK, the command line tools alone can't build 
 
 ### All your agents in one list
 
-Claude Code, Grok Build, Gemini CLI, Antigravity CLI, Codex and the rest, each with its own icon and what it loads: skills, MCP servers and estimated tokens.
+Claude Code, Grok Build, Gemini CLI, Antigravity CLI, Codex and the rest, each with its own icon and what it loads: skills, agents, MCP servers, hooks and estimated tokens.
 
 What needs a look, such as duplicated skills and recent changes, goes on top.
 
 </td>
-<td width="50%"><img src="docs/images/overview-en.png" alt="Overview tab: the installed agents with their icons, skills, MCP servers and tokens, and what needs a look"></td>
+<td width="50%"><img src="docs/images/overview-en.png" alt="Overview tab: the installed agents with their icons, skills, agents, MCP servers, hooks and tokens, and what needs a look"></td>
 </tr>
 <tr>
-<td width="50%"><img src="docs/images/agent-en.png" alt="Claude Code detail: skills, agents, MCP servers, tokens against the budget and heaviest skills"></td>
+<td width="50%"><img src="docs/images/agent-en.png" alt="Claude Code detail: skills, agents, MCP servers, hooks, tokens against the budget and heaviest skills"></td>
 <td width="50%" valign="middle">
 
 ### See what fills your context
 
-Every agent shows the skills and MCP servers it loads in each session, with an estimate of the tokens its skill descriptions use.
+Every agent shows the skills, agents, MCP servers and hooks it loads, with an estimate of the tokens its skill descriptions use.
 
 For Claude Code you also see them against its skill list budget: amber from 80 %, red once you go past it and descriptions start being cut.
 
@@ -114,16 +114,16 @@ Also:
 
 ## Supported agents
 
-| Agent | Skills | Agents | MCP servers | Hooks, commands and plugins |
-| --- | :-: | :-: | :-: | :-: |
-| Claude Code | ✅ | ✅ | ✅ | ✅ |
-| Grok Build / Cursor | ✅ | ✅ | ✅ | – |
-| Gemini CLI | ✅ | ✅ | ✅ | – |
-| Antigravity CLI | ✅ | ✅ | ✅ | – |
-| OpenCode | ✅ | ✅ | ✅ | – |
-| Codex | ✅ | – | – | – |
-| GitHub Copilot | ✅ | – | – | – |
-| Junie | ✅ | – | – | – |
+| Agent | Skills | Agents | MCP servers | Hooks | Commands and plugins |
+| --- | :-: | :-: | :-: | :-: | :-: |
+| Claude Code | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Grok Build / Cursor | ✅ | ✅ | ✅ | ✅ | – |
+| Gemini CLI | ✅ | ✅ | ✅ | – | – |
+| Antigravity CLI | ✅ | ✅ | ✅ | ✅ | – |
+| OpenCode | ✅ | ✅ | ✅ | – | – |
+| Codex | ✅ | – | – | – | – |
+| GitHub Copilot | ✅ | – | – | – | – |
+| Junie | ✅ | – | – | – | – |
 
 A dash means Agent Inventory does not read it, not that the agent lacks it. Antigravity CLI only shows up once you have run it. Is yours missing? [Open an issue](https://github.com/BorjaDelgadoDev/agent-inventory/issues).
 
@@ -256,20 +256,20 @@ Necesita Xcode: con el SDK de macOS 27, las herramientas de línea de comandos n
 
 ### Todos tus agentes en una lista
 
-Claude Code, Grok Build, Gemini CLI, Antigravity CLI, Codex y el resto, cada uno con su icono y lo que carga: skills, servidores MCP y tokens estimados.
+Claude Code, Grok Build, Gemini CLI, Antigravity CLI, Codex y el resto, cada uno con su icono y lo que carga: skills, agentes, servidores MCP, hooks y tokens estimados.
 
 Lo que merece una mirada, como las skills duplicadas y los cambios recientes, va arriba.
 
 </td>
-<td width="50%"><img src="docs/images/overview-es.png" alt="Pestaña Resumen: los agentes instalados con sus iconos, skills, servidores MCP y tokens, y lo que merece una mirada"></td>
+<td width="50%"><img src="docs/images/overview-es.png" alt="Pestaña Resumen: los agentes instalados con sus iconos, skills, agentes, servidores MCP, hooks y tokens, y lo que merece una mirada"></td>
 </tr>
 <tr>
-<td width="50%"><img src="docs/images/agent-es.png" alt="Detalle de Claude Code: skills, agentes, servidores MCP, tokens frente al presupuesto y skills más pesadas"></td>
+<td width="50%"><img src="docs/images/agent-es.png" alt="Detalle de Claude Code: skills, agentes, servidores MCP, hooks, tokens frente al presupuesto y skills más pesadas"></td>
 <td width="50%" valign="middle">
 
 ### Mira qué llena tu contexto
 
-Cada agente muestra las skills y los servidores MCP que carga en cada sesión, con una estimación de los tokens que ocupan las descripciones de sus skills.
+Cada agente muestra las skills, agentes, servidores MCP y hooks que carga, con una estimación de los tokens que ocupan las descripciones de sus skills.
 
 En Claude Code los ves además frente al presupuesto de su lista de skills: ámbar desde el 80 % y rojo al superarlo, cuando las descripciones empiezan a recortarse.
 
@@ -310,16 +310,16 @@ Además:
 
 ## Agentes compatibles
 
-| Agente | Skills | Agentes | Servidores MCP | Hooks, comandos y plugins |
-| --- | :-: | :-: | :-: | :-: |
-| Claude Code | ✅ | ✅ | ✅ | ✅ |
-| Grok Build / Cursor | ✅ | ✅ | ✅ | – |
-| Gemini CLI | ✅ | ✅ | ✅ | – |
-| Antigravity CLI | ✅ | ✅ | ✅ | – |
-| OpenCode | ✅ | ✅ | ✅ | – |
-| Codex | ✅ | – | – | – |
-| GitHub Copilot | ✅ | – | – | – |
-| Junie | ✅ | – | – | – |
+| Agente | Skills | Agentes | Servidores MCP | Hooks | Comandos y plugins |
+| --- | :-: | :-: | :-: | :-: | :-: |
+| Claude Code | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Grok Build / Cursor | ✅ | ✅ | ✅ | ✅ | – |
+| Gemini CLI | ✅ | ✅ | ✅ | – | – |
+| Antigravity CLI | ✅ | ✅ | ✅ | ✅ | – |
+| OpenCode | ✅ | ✅ | ✅ | – | – |
+| Codex | ✅ | – | – | – | – |
+| GitHub Copilot | ✅ | – | – | – | – |
+| Junie | ✅ | – | – | – | – |
 
 Un guion significa que Agent Inventory no lo lee, no que el agente no lo tenga. Antigravity CLI solo aparece una vez que lo has ejecutado. ¿Falta el tuyo? [Abre un issue](https://github.com/BorjaDelgadoDev/agent-inventory/issues).
 

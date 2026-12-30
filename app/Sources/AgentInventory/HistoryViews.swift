@@ -534,8 +534,10 @@ extension Inventory {
         case "Agent" where rest.contains(".gemini/config") || rest.contains(".agents"): owner = Self.antigravity
         case "Agent" where rest.contains(".gemini"): owner = "Gemini CLI"
         case "Agent" where rest.contains("opencode"): owner = "OpenCode"
+        case "Hook" where rest.contains(".cursor/"): owner = displayName(of: "Cursor")
+        case "Hook" where rest.contains(".gemini/") || rest.contains(".agents/"): owner = Self.antigravity
         default:
-            // Commands, hooks and the other agents are Claude Code's.
+            // Commands and the other agents and hooks are Claude Code's.
             owner = rest.isEmpty || rest == "user" ? "Claude Code" : "Claude Code · " + tr.value(rest)
         }
         return [owner, place].filter { !$0.isEmpty }.joined(separator: " · ")
