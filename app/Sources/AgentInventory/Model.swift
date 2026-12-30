@@ -162,6 +162,13 @@ struct Host: Identifiable {
     var isSharedFolder: Bool { name == "Shared folder ~/.agents" }
 }
 
+/// How many items of a kind an agent can use: the ones in every session and the ones inside projects.
+struct ItemCount {
+    let general: Int
+    let inProjects: Int
+    var total: Int { general + inProjects }
+}
+
 /// Skills an agent reads from a folder of another agent, or from a shared one.
 struct BorrowedSkills: Identifiable {
     let owner: String
@@ -361,6 +368,25 @@ extension Inventory {
 
     /// The servers one host loads, by the name the panel gives it.
     func mcp(of host: String) -> [Mcp] { mcp.filter { displayName(of: $0.agent ?? "Claude Code") == host } }
+
+    /// The counts below include what a host reads from other agents' folders.
+    func skillCount(of host: Host) -> ItemCount {
+        let borrowed = borrowedSkills(of: host)
+        return ItemCount(general: borrowed.filter { !$0.inProjects }.reduce(host.skills.count) { $0 + $1.skills.count },
+                         inProjects: borrowed.filter(\.inProjects).reduce(host.projectSkills.count) { $0 + $1.skills.count })
+    }
+
+    func agentCount(of host: Host) -> ItemCount {
+        let all = agents(of: host.name) + borrowedAgents(of: host)
+        let inProjects = all.filter(\.isFromProject).count
+        return ItemCount(general: all.count - inProjects, inProjects: inProjects)
+    }
+
+    func mcpCount(of host: Host) -> ItemCount {
+        let all = mcp(of: host.name)
+        let inProjects = all.filter { !($0.project ?? "").isEmpty }.count
+        return ItemCount(general: all.count - inProjects, inProjects: inProjects)
+    }
 
     /// What the overview lists as installed: every host but the shared folder.
     var agentHosts: [Host] { hosts.filter { !$0.isSharedFolder } }

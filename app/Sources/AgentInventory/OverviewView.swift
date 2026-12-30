@@ -131,24 +131,13 @@ struct OverviewView: View {
         return items.map { (text: $0.0, detail: $0.1, color: $0.2, tab: $0.3) }
     }
 
-    /// What the agent loads in every session, the same for all so the rows compare. Skills read from another
-    /// agent's folder say whose they are; what belongs to projects is in the detail.
+    /// The totals of the cards in the agent's detail, which says where they come from.
     private func summary(of host: Host) -> String {
-        let borrowed = inventory.borrowedSkills(of: host).filter { !$0.inProjects }
-        let borrowedCount = borrowed.reduce(0) { $0 + $1.skills.count }
-        let owners = Set(borrowed.map(\.owner))
-        let owner = owners.count > 1 ? tr("others", "otros") : owners.first?.replacingOccurrences(of: "Shared folder ", with: "") ?? ""
-        let own = host.skills.count
-        let skills: String
-        if borrowedCount == 0 {
-            skills = "\(own) skill\(own == 1 ? "" : "s")"
-        } else if own == 0 {
-            skills = "\(borrowedCount) skill\(borrowedCount == 1 ? "" : "s") " + tr("from \(owner)", "de \(owner)")
-        } else {
-            skills = "\(own) skill\(own == 1 ? "" : "s") + \(borrowedCount) " + tr("from \(owner)", "de \(owner)")
-        }
-        let servers = inventory.mcp(of: host.name).filter { ($0.project ?? "").isEmpty }.count
-        return "\(skills) · \(servers) MCP"
+        let skills = inventory.skillCount(of: host).total
+        let agents = inventory.agentCount(of: host).total
+        return ["\(skills) skill\(skills == 1 ? "" : "s")",
+                tr("\(agents) agent\(agents == 1 ? "" : "s")", "\(agents) agente\(agents == 1 ? "" : "s")"),
+                "\(inventory.mcpCount(of: host).total) MCP"].joined(separator: " · ")
     }
 }
 

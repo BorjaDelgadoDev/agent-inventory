@@ -13,28 +13,7 @@ struct HostDetailView: View {
         }
         ScrollView {
             VStack(spacing: 10) {
-                HStack(alignment: .top, spacing: 8) {
-                    StatTile(title: "Skills", value: borrowed.isEmpty ? general(host.skills.count) : own(host.skills.count),
-                             note: builtInNote, inProjects: host.projectSkills.count)
-                    let agents = inventory.agents(of: host.name)
-                    let projectAgents = agents.filter(\.isFromProject).count
-                    StatTile(title: tr("Agents", "Agentes"),
-                             value: borrowedAgents.isEmpty ? general(agents.count - projectAgents)
-                                 : tr("\(agents.count - projectAgents) own", "\(agents.count - projectAgents) propio\(agents.count - projectAgents == 1 ? "" : "s")"),
-                             inProjects: projectAgents)
-                    let servers = inventory.mcp(of: host.name)
-                    let projectServers = servers.filter { !($0.project ?? "").isEmpty }.count
-                    StatTile(title: "MCP", value: general(servers.count - projectServers), inProjects: projectServers)
-                    if host.isClaudeCode, let budget = inventory.skillBudget {
-                        StatTile(title: "Tokens", value: "\(tokenText(host.tokens)) / \(tokenText(budget))",
-                                 color: Theme.budget(host.tokens, of: budget), note: tr("from skills", "de las skills"))
-                            .help(budgetHelp(budget))
-                    } else {
-                        StatTile(title: "Tokens", value: tokenText(inventory.sessionTokens(of: host)),
-                                 color: Theme.accent, note: tr("from skills", "de las skills"))
-                    }
-                }
-                .fixedSize(horizontal: false, vertical: true)
+                stats
                 if !host.allSkills.isEmpty { heaviest }
                 if !borrowed.isEmpty || !borrowedAgents.isEmpty { alsoReads }
                 ForEach(ItemKind.inDetail.filter { $0.hasHosts || host.isClaudeCode }, id: \.self) { kind in
@@ -48,14 +27,29 @@ struct HostDetailView: View {
                              "Tokens: lo que ocupan las skills en cada sesión"))
     }
 
-    /// What loads in every session, as opposed to the projects' line below it.
-    private func general(_ count: Int) -> String {
-        tr("\(count) general", "\(count) general\(count == 1 ? "" : "es")")
+    /// Everything within the agent's reach, its own or read from other folders, and how much of it loads always.
+    var stats: some View {
+        HStack(alignment: .top, spacing: 8) {
+            countTile("Skills", inventory.skillCount(of: host), note: builtInNote)
+            countTile(tr("Agents", "Agentes"), inventory.agentCount(of: host))
+            countTile("MCP", inventory.mcpCount(of: host))
+            if host.isClaudeCode, let budget = inventory.skillBudget {
+                StatTile(title: "Tokens", value: tokenText(host.tokens), color: Theme.budget(host.tokens, of: budget),
+                         note: tr("of \(tokenText(budget))", "de \(tokenText(budget))"))
+                    .help(budgetHelp(budget))
+            } else {
+                StatTile(title: "Tokens", value: tokenText(inventory.sessionTokens(of: host)),
+                         color: Theme.accent, note: tr("from skills", "de las skills"))
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// For agents that also read other agents' folders, listed under "Also reads".
-    private func own(_ count: Int) -> String {
-        tr("\(count) own", "\(count) propia\(count == 1 ? "" : "s")")
+    private func countTile(_ title: String, _ count: ItemCount, note: String? = nil) -> StatTile {
+        StatTile(title: title, value: "\(count.total)", color: count.total > 0 ? Theme.text : Theme.label,
+                 valueHelp: tr("Total available, including what it reads from other folders",
+                               "Total disponible, contando lo que lee de otras carpetas"),
+                 general: count.total > 0 ? count.general : nil, note: note, inProjects: count.inProjects)
     }
 
     private func budgetHelp(_ budget: Int) -> String {
@@ -76,11 +70,10 @@ struct HostDetailView: View {
         "OpenCode": "~/.config/opencode", "Codex": "~/.codex",
     ]
 
-    /// How many skills come with the agent, if any do.
+    /// How many of the general skills come with the agent, if any do.
     private var builtInNote: String? {
         guard host.builtInCount > 0 else { return nil }
-        return host.builtInCount == host.skills.count ? tr("built-in", "integradas")
-            : tr("\(host.builtInCount) built-in", "\(host.builtInCount) integradas")
+        return tr("(\(host.builtInCount) built-in)", "(\(host.builtInCount) integrada\(host.builtInCount == 1 ? "" : "s"))")
     }
 
     private var subtitle: String {
@@ -345,20 +338,46 @@ struct SkillGroup: Identifiable {
     }
 }
 
+/// A number next to its title, in a band of its own, and what it is made of below.
 struct StatTile: View {
     @Environment(\.tr) private var tr
     let title: String
     let value: String
     var color: Color = Theme.text
+    var valueHelp = ""
+    /// Items that load in every session.
+    var general: Int? = nil
     var note: String? = nil
     /// Extra items that only load inside a project, in a line of their own.
     var inProjects = 0
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(title).font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.strong)
+                Spacer(minLength: 0)
+                Text(value).font(.system(size: 14, weight: .medium)).monospacedDigit().foregroundStyle(color)
+            }
+            .padding(.horizontal, 10).padding(.vertical, 7)
+            .background(Theme.hover)
+            .help(valueHelp)
+            details.padding(.horizontal, 10).padding(.vertical, 8)
+        }
+        .lineLimit(1).minimumScaleFactor(0.85)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.cardBorder))
+        .accessibilityElement(children: .combine)
+    }
+
+    private var details: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.strong)
-                .padding(.bottom, 2)
-            Text(value).font(.system(size: 13, weight: .medium)).foregroundStyle(color)
+            if let general {
+                Text(tr("\(general) general", "\(general) general\(general == 1 ? "" : "es")"))
+                    .font(.system(size: 12)).foregroundStyle(Theme.secondary)
+                    .help(tr("They load in every session", "Se cargan en todas las sesiones"))
+            }
             if let note { Text(note).font(.system(size: 12)).foregroundStyle(Theme.secondary) }
             if inProjects > 0 {
                 Text(tr("\(inProjects) in projects", "\(inProjects) en proyectos"))
@@ -366,12 +385,6 @@ struct StatTile: View {
                     .help(tr("They only load inside their project", "Solo se cargan dentro de su proyecto"))
             }
         }
-        .lineLimit(1).minimumScaleFactor(0.85)
-        .padding(.horizontal, 10).padding(.vertical, 10)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.cardBorder))
-        .accessibilityElement(children: .combine)
     }
 }
 
