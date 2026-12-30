@@ -108,11 +108,19 @@ struct HostDetailView: View {
                               : tr("In every session", "En todas las sesiones"),
                           trailing: count)
                     .padding(8)
-                    .help(tr("Folder of ", "Carpeta de ") + tr.value(group.owner))
+                    .help(ownerHelp(group))
             }
             agentsRow(borrowedAgents.filter { !$0.isFromProject }, folder: "~/.claude/agents")
             agentsRow(borrowedAgents.filter(\.isFromProject), folder: ".claude/agents")
         }
+    }
+
+    private func ownerHelp(_ group: BorrowedSkills) -> String {
+        // No agent lists the folder: only a skills.json names it, and the owner is its path.
+        if group.owner.hasPrefix("~") || group.owner.hasPrefix("/") {
+            return tr("Folder named in skills.json", "Carpeta indicada en skills.json")
+        }
+        return tr("Folder of ", "Carpeta de ") + tr.value(group.owner)
     }
 
     @ViewBuilder

@@ -483,6 +483,55 @@ class AgentAgentsTest(unittest.TestCase):
         self.assertNotIn("s3cret", json.dumps(data))
         self.assertEqual([], data["changes"][0]["added"])
 
+    def skill(self, folder, name):
+        self.write(f"{folder}/{name}/SKILL.md", f"---\nname: {name}\ndescription: token=s3cret\n---\n")
+
+    def test_antigravity_loads_the_skills_a_manifest_names(self):
+        self.write(".gemini/antigravity-cli/settings.json", {})
+        for name in ("mine", "synced", "kept"):
+            self.skill(".claude/skills", name)
+        for name in ("wanted", "unwanted", "hidden", "team/deep"):
+            self.skill("elsewhere", name)
+        self.skill("inherited", "from-parent")
+        self.skill("Projects/app/tools/skills", "in-repo")
+        self.write(".gemini/config/skills.json", {
+            "exclude": ["hidden"],
+            "inherits": [{"path": "~/more.json"}],
+            "entries": [{"path": "~/.claude/skills", "exclude": ["synced"]},
+                        {"path": "../../elsewhere", "include_only": ["wanted", "hidden", "team/deep", "../x"]}]})
+        # It inherits the file that inherits it: read once.
+        self.write("more.json", {"entries": [{"path": "inherited"}],
+                                 "inherits": [{"path": "~/.gemini/config/skills.json"}]})
+        self.write("Projects/app/.agents/skills.json", {"entries": [{"path": "tools/skills"}]})
+        data = self.scan()
+        declared = data["skills"]["Antigravity CLI (declared)"]
+        self.assertEqual(["kept", "mine", "wanted", "team/deep", "from-parent"], [s["name"] for s in declared])
+        self.assertEqual(["in-repo"], [s["name"] for s in data["skills"]["Antigravity CLI (declared) · projects"]])
+        self.assertEqual(1, data["projects"][0]["skills"])
+
+    def test_broken_manifests_do_not_stop_the_scan(self):
+        self.write(".gemini/antigravity-cli/settings.json", {})
+        for manifest in ([1], {"entries": 5, "inherits": "x", "exclude": 5},
+                         {"entries": [1, {"path": 5}, {"path": "\0"}, {"path": "a" * 5000}],
+                          "inherits": [{"path": "/dev/zero"}, {"path": "~"}]}):
+            with self.subTest(manifest=manifest):
+                self.write(".gemini/config/skills.json", manifest)
+                self.assertEqual([], self.scan()["skills"]["Antigravity CLI (declared)"])
+
+    def test_declared_skills_are_reported_once_and_not_as_installs_at_first(self):
+        self.write(".gemini/antigravity-cli/settings.json", {})
+        self.skill(".claude/skills", "mine")
+        self.skill("elsewhere", "old")
+        self.scan()
+        self.write(".gemini/config/skills.json",
+                   {"entries": [{"path": "~/.claude/skills"}, {"path": "~/elsewhere"}]})
+        latest = self.scan()["changes"][0]
+        self.assertEqual(([], ["Skill · Antigravity CLI (declared) · old"]), (latest["added"], latest.get("found")))
+        self.skill(".claude/skills", "new")
+        self.skill("elsewhere", "other")
+        self.assertEqual(["Skill · Antigravity CLI (declared) · other", "Skill · Claude Code · new"],
+                         self.scan()["changes"][0]["added"])
+
     def test_agents_a_newer_scanner_finds_are_not_installs(self):
         self.write(".cursor/agents/before.md", "")
         self.write("Projects/app/.gemini/agents/old.md", "")

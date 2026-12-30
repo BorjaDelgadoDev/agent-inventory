@@ -101,6 +101,12 @@ AGENT_AGENTS = [
 # Entries with these names in OpenCode's configuration only adjust the agents it comes with.
 OPENCODE_BUILT_IN = {"build", "plan", "general", "explore", "compaction", "title", "summary"}
 
+# Skill folders that Antigravity loads because a skills.json names them: the global one and those of each
+# project's .agents folder. These labels are not folders of their own.
+DECLARED = "Antigravity CLI (declared)"
+DECLARED_PROJECTS = DECLARED + " · projects"
+MAX_DECLARED = 1000  # Entries read from one skills.json and the files it inherits.
+
 # Antigravity CLI, which replaced Gemini CLI for personal Google accounts in June 2026 (docs of December 2026).
 # It shares ~/.gemini with it and `.agents` with others, so it is only added where it has been run: if not, the
 # agents in a project's .agents folder would be listed as its own. The second skill folder is shared with the
@@ -114,8 +120,8 @@ if os.path.isdir(ANTIGRAVITY_HOME):
     ]
     AGENT_SKILLS.append(
         {"agent": "Antigravity CLI", "home": ANTIGRAVITY_HOME, "rule": "first",
-         "reads": ["Antigravity CLI", "Gemini CLI", "Shared folder .agents · projects", "Antigravity CLI (shared)",
-                   "Shared folder ~/.agents", "Antigravity CLI (built-in)"]})
+         "reads": ["Antigravity CLI", "Gemini CLI", "Shared folder .agents · projects", DECLARED_PROJECTS,
+                   "Antigravity CLI (shared)", DECLARED, "Shared folder ~/.agents", "Antigravity CLI (built-in)"]})
     AGENT_MCP.append(
         ("Antigravity CLI", [HOME / ".gemini" / "config" / "mcp_config.json"], [".agents/mcp_config.json"]))
     AGENT_AGENTS.append(("Antigravity CLI", HOME / ".gemini" / "config" / "agents", ".agents/agents"))
@@ -297,6 +303,77 @@ def folder_of(host):
     return host
 
 
+def declared_folder(skill):
+    """The folder holding a skill named by a skills.json: relative inside its project, otherwise from ~."""
+    folder = os.path.dirname(os.path.dirname(skill["path"]))
+    project = skill.get("project")
+    if project and folder.startswith(project + os.sep):
+        return folder[len(project) + 1:]
+    home = str(HOME)
+    return "~" + folder[len(home):] if folder == home or folder.startswith(home + os.sep) else folder
+
+
+def strings(value):
+    return [x for x in as_list(value) if isinstance(x, str) and x]
+
+
+def matches(folder, pattern):
+    """A name matches the folder's own; with a "/", the end of its path. No wildcards."""
+    return str(folder).endswith(pattern) if "/" in pattern else folder.name == pattern
+
+
+def declared_skills(manifest):
+    """The skill folders a skills.json names, and the folders it looks in.
+
+    "entries" are folders scanned one level deep, "inherits" other files of the same kind. Each can narrow
+    what it brings with "include_only" and "exclude", and a top-level "exclude" hides from all of them.
+    """
+    found, roots, hidden, seen = [], [], [], set()
+    budget = [MAX_DECLARED]
+
+    def items(data, key, base):
+        for item in as_list(data.get(key)):
+            item = as_dict(item)
+            text = item.get("path")
+            if not isinstance(text, str) or not text or "\0" in text or budget[0] <= 0:
+                continue
+            budget[0] -= 1
+            if text == "~" or text.startswith("~/"):
+                text = str(HOME) + text[1:]
+            yield Path(os.path.normpath(os.path.join(str(base), text))), item
+
+    def read(file, filters):
+        key = real_path(file)
+        if key in seen:
+            return
+        seen.add(key)
+        data = read_jsonc(file)
+        # Relative paths start where the .agents folder is, or next to the global file.
+        base = file.parent.parent if file.parent.name.startswith(".") else file.parent
+        hidden.extend(strings(data.get("exclude")))
+        for root, item in items(data, "entries", base):
+            roots.append(root)
+            only = strings(item.get("include_only"))
+            if only:
+                picked = [root / n for n in only
+                          if "\0" not in n and not n.startswith("/") and ".." not in Path(n).parts]
+            else:
+                picked = children(root)
+            skip = strings(item.get("exclude"))
+            found.extend(d for d in picked
+                         if not any(matches(d, x) for x in skip) and all(f(d) for f in filters))
+        for other, item in items(data, "inherits", base):
+            only, skip = strings(item.get("include_only")), strings(item.get("exclude"))
+            read(other, filters + [lambda d, only=only, skip=skip:
+                                   (not only or any(matches(d, x) for x in only))
+                                   and not any(matches(d, x) for x in skip)])
+
+    read(manifest, [])
+    found = [d for d in found if not any(matches(d, x) for x in hidden)]
+    # An "include_only" subpath puts skills below the entry's folder: that one counts as read too.
+    return found, roots + [d.parent for d in found]
+
+
 def installed_agents():
     """Agents whose folder exists. Checked before running any `--version`: some tools create their folder
     on first run, which would make an agent look installed because of the scan itself."""
@@ -342,7 +419,8 @@ def find_clashes(skills, installed):
                     "agent": agent["agent"], "project": names.get(project, ""), "name": name, "outcome": outcome,
                     "identical": len({s["hash"] for _, s in copies}) == 1,
                     "extra_tokens": sum(s["tokens"] for _, s in copies[1:]) if rule == "both" else 0,
-                    "copies": [{"folder": folder_of(h), "origin": s["origin"], "tokens": s["tokens"],
+                    "copies": [{"folder": declared_folder(s) if h.startswith(DECLARED) else folder_of(h),
+                                "origin": s["origin"], "tokens": s["tokens"],
                                 "modified": s["modified"], "path": s["path"],
                                 "used": (i == 0) if rule == "first" else None}
                                for i, (h, s) in enumerate(copies)],
@@ -354,8 +432,9 @@ def find_duplicates(skills):
     groups = {}
     for host, items in skills.items():
         for s in items:
+            folder = declared_folder(s) if host == DECLARED_PROJECTS else folder_of(host)
             groups.setdefault(s["name"].lower(), []).append({
-                "where": host if not s["origin"].startswith("project") else f"{s['origin']} · {folder_of(host)}",
+                "where": host if not s["origin"].startswith("project") else f"{s['origin']} · {folder}",
                 "origin": s["origin"], "hash": s["hash"], "modified": s["modified"], "path": s["path"],
                 "tokens": s["tokens"],
             })
@@ -384,9 +463,10 @@ def catalog_origins():
     return origins
 
 
-def scan_skills(root, origins, source=None):
+def scan_skills(root, origins, source=None, folders=None):
+    """The skills right inside `root`, or the ones in `folders`."""
     items = []
-    for d in children(root):
+    for d in children(root) if folders is None else folders:
         sk = d / "SKILL.md"
         if d.name.startswith(".") or not exists(sk):
             continue
@@ -699,7 +779,7 @@ def project_dirs(claude_json):
     return out
 
 
-def scan_projects(origins, claude_json):
+def scan_projects(origins, claude_json, declared_roots):
     rows, skills, agents, hooks, mcps = [], {}, [], [], []
     for p in project_dirs(claude_json):
         c = p / ".claude"
@@ -712,6 +792,16 @@ def scan_projects(origins, claude_json):
             if found:
                 skills.setdefault(host, []).extend(found)
                 p_sk += found
+        if os.path.isdir(ANTIGRAVITY_HOME):
+            folders, roots = declared_skills(p / ".agents" / "skills.json")
+            declared_roots += roots
+            found = scan_skills(None, origins, f"project: {label}", folders)
+            for s in found:
+                s["project"] = str(p)
+            if found:
+                skills.setdefault(DECLARED_PROJECTS, []).extend(found)
+                counted = {real_path(s["path"]) for s in p_sk}
+                p_sk += [s for s in found if real_path(s["path"]) not in counted]
         p_ag = scan_md_dir(c / "agents", f"project: {label}") + agent_agents(p)
         p_cmd = scan_md_dir(c / "commands", f"project: {label}")
         p_hk = []
@@ -743,12 +833,17 @@ def collect():
 
     plugins, p_skills, p_agents, p_cmds, p_hooks, p_mcp = scan_plugins(enabled)
     claude_json = read_json(HOME / ".claude.json")
-    proj_rows, pr_skills, pr_agents, pr_hooks, pr_mcp = scan_projects(origins, claude_json)
+    declared_roots = []
+    proj_rows, pr_skills, pr_agents, pr_hooks, pr_mcp = scan_projects(origins, claude_json, declared_roots)
 
     skills = {}
     for label, root, _ in SKILL_HOSTS:
         skills[label] = scan_skills(root, origins, BUILT_IN_ORIGIN.get(label))
     skills["Claude Code"] += p_skills
+    if os.path.isdir(ANTIGRAVITY_HOME):
+        folders, roots = declared_skills(HOME / ".gemini" / "config" / "skills.json")
+        declared_roots += roots
+        skills[DECLARED] = scan_skills(None, origins, folders=folders)
     for host, items in pr_skills.items():
         skills.setdefault(host, []).extend(items)
 
@@ -789,14 +884,19 @@ def collect():
         "marketplaces": scan_marketplaces(settings), "hooks": hooks, "mcp": mcps,
         "tools": tools, "apps": apps, "projects": proj_rows,
         "duplicates": find_duplicates(skills), "clashes": find_clashes(skills, agents_found),
+        "declared_folders": sorted({str(root) for root in declared_roots}),
         "reads": {a["agent"]: a["reads"] for a in AGENT_SKILLS}, "claude_agents_readers": CLAUDE_AGENTS_READERS,
     }
 
 
 def ids(data):
     out = set()
+    # A declared skill that also sits in a folder of its own is already counted there.
+    listed = {real_path(s["path"]) for host, items in data["skills"].items()
+              if not host.startswith(DECLARED) for s in items}
     for host, items in data["skills"].items():
-        out |= {f"Skill · {host} · {s['name']}" for s in items}
+        out |= {f"Skill · {host} · {s['name']}" for s in items
+                if not (host.startswith(DECLARED) and real_path(s["path"]) in listed)}
     out |= {f"Agent · {a['source']} · {a['name']}" for a in data["agents"]}
     out |= {f"Command · {c['source']} · {c['name']}" for c in data["commands"]}
     out |= {f"Plugin · {p['name']}" for p in data["plugins"]}
@@ -807,15 +907,16 @@ def ids(data):
     return out
 
 
-def read_places(projects):
+def read_places(projects, declared):
     """Everywhere the scanner looks: global skill folders, projects, their skill folders, the MCP files of
-    AGENT_MCP and the folders of AGENT_AGENTS, even empty or missing ones."""
+    AGENT_MCP, the folders of AGENT_AGENTS and those a skills.json names, even empty or missing ones."""
     return ({str(root) for _, root, _ in SKILL_HOSTS} | set(projects)
             | {str(Path(p) / folder) for p in projects for _, folder in PROJECT_SKILL_DIRS}
             | {str(f) for _, files, _ in AGENT_MCP for f in files}
             | {str(Path(p) / f) for p in projects for _, _, files in AGENT_MCP for f in files}
             | {str(folder) for _, folder, _ in AGENT_AGENTS}
-            | {str(Path(p) / folder) for p in projects for _, _, folder in AGENT_AGENTS})
+            | {str(Path(p) / folder) for p in projects for _, _, folder in AGENT_AGENTS}
+            | set(declared))
 
 
 def places_before(last, projects):
@@ -835,7 +936,7 @@ def already_there(data, added, before):
     projects = {}
     for p in data["projects"]:
         projects.setdefault(p["name"], set()).add(p["path"])
-    new = read_places({p["path"] for p in data["projects"]}) - before
+    new = read_places({p["path"] for p in data["projects"]}, data["declared_folders"]) - before
     folders = {}
     for host, items in data["skills"].items():
         for s in items:
@@ -943,8 +1044,9 @@ def track_changes(data):
         else:
             log.insert(0, {"when": data["generated"], "added": [], "removed": [],
                            "note": "First run: baseline saved."})
-        write_private(last_file, json.dumps({"format": ID_FORMAT, "ids": current,
-                                             "sources": sorted(read_places(projects))}, ensure_ascii=False))
+        sources = sorted(read_places(projects, data["declared_folders"]))
+        write_private(last_file, json.dumps({"format": ID_FORMAT, "ids": current, "sources": sources},
+                                            ensure_ascii=False))
         write_private(log_file, json.dumps(log, ensure_ascii=False, indent=1))
     return log
 
