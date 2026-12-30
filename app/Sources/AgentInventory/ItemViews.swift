@@ -4,11 +4,11 @@ import SwiftUI
 enum ItemKind: CaseIterable, Hashable {
     case agents, commands, plugins, hooks, mcp, tools
 
-    /// The ones an agent's detail previews, in the same order for all. Only Claude Code has the last three.
-    static let inDetail: [ItemKind] = [.agents, .mcp, .commands, .plugins, .hooks]
+    /// The ones an agent's detail previews, in the same order for all. Only Claude Code has the last two.
+    static let inDetail: [ItemKind] = [.agents, .mcp, .hooks, .commands, .plugins]
 
     /// Whether the items say which agent they belong to.
-    var hasHosts: Bool { self == .agents || self == .mcp }
+    var hasHosts: Bool { self == .agents || self == .mcp || self == .hooks }
 
     func title(_ tr: Tr) -> String {
         switch self {
@@ -30,8 +30,8 @@ enum ItemKind: CaseIterable, Hashable {
     /// Where the items come from, for the list's subtitle.
     func owner(_ tr: Tr) -> String {
         switch self {
-        case .commands, .plugins, .hooks: return "Claude Code"
-        case .agents, .mcp: return tr("All agents", "Todos los agentes")
+        case .commands, .plugins: return "Claude Code"
+        case .agents, .mcp, .hooks: return tr("All agents", "Todos los agentes")
         case .tools: return tr("Found on this Mac", "Encontradas en este Mac")
         }
     }
@@ -66,7 +66,7 @@ struct Item: Identifiable {
 }
 
 extension Inventory {
-    /// `host` limits agents and MCP servers to that host's; the other lists have a single owner.
+    /// `host` limits agents, MCP servers and hooks to that host's; the other lists have a single owner.
     func items(_ kind: ItemKind, _ tr: Tr, host: String? = nil) -> [Item] {
         let rows: [Item]
         switch kind {
@@ -99,9 +99,16 @@ extension Inventory {
                                 : parts.joined(separator: " · "))
             }
         case .hooks:
-            rows = hooks.map { h in
-                Item(id: "\(h.source ?? "")|\(h.event)|\(h.matcher ?? "")", name: h.event, tag: tr.value(h.source ?? ""),
-                     trailing: h.type ?? "", detail: h.matcher ?? "")
+            rows = (host.map(hooks(of:)) ?? hooks).map { h in
+                let off = h.enabled == false ? tr("off", "desactivado") : nil
+                let project = h.project.flatMap { $0.isEmpty ? nil : $0 }
+                let source = h.source ?? ""
+                return Item(id: "\(source)|\(h.event)|\(h.matcher ?? "")", name: h.event,
+                            tag: off ?? project ?? (source.hasPrefix("plugin: ") ? tr.value(source) : "general"),
+                            trailing: h.type ?? "",
+                            // "*" is every tool, the same as no matcher.
+                            detail: h.matcher == "*" ? "" : h.matcher ?? "",
+                            place: h.file.map { place(agent: h.agent, file: $0, project: project, tr) })
             }
         case .mcp:
             rows = (host.map(mcp(of:)) ?? mcp).map { m in
@@ -109,7 +116,7 @@ extension Inventory {
                 let project = m.project.flatMap { $0.isEmpty ? nil : $0 }
                 return Item(id: "\(m.source ?? "")|\(m.name)", name: m.name,
                             tag: off ?? project ?? "general",
-                            trailing: m.type ?? "", detail: m.summary, place: place(of: m, project: project, tr))
+                            trailing: m.type ?? "", detail: m.summary, place: place(agent: m.agent, file: m.file ?? "", project: project, tr))
             }
         case .tools:
             rows = tools.filter(\.installed).map { t in
@@ -129,9 +136,8 @@ extension Inventory {
 }
 
 extension Inventory {
-    private func place(of server: Mcp, project: String?, _ tr: Tr) -> ItemPlace {
-        let agent = displayName(of: server.agent ?? "Claude Code")
-        let path = server.file ?? ""
+    private func place(agent: String?, file path: String, project: String?, _ tr: Tr) -> ItemPlace {
+        let agent = displayName(of: agent ?? "Claude Code")
         var file = (path as NSString).abbreviatingWithTildeInPath
         // Inside the project's folder only what follows it matters; ~/.claude.json also holds project servers.
         if let project, let range = path.range(of: "/\(project)/", options: .backwards) {

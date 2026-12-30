@@ -26,27 +26,6 @@ struct OverviewView: View {
 
     // MARK: Sections
 
-    @ViewBuilder
-    private func tokenChip(_ host: Host) -> some View {
-        let tokens = inventory.sessionTokens(of: host)
-        if tokens > 0 {
-            let budget = host.isClaudeCode ? inventory.skillBudget : nil
-            // No unit next to a budget: with it, the name of the agent would not fit in one line.
-            Text(budget.map { "\(tokenText(tokens))/\(tokenText($0))" }
-                 ?? "\(tokenText(tokens)) tok")
-                .font(.system(size: 11, weight: .medium, design: .monospaced))
-                .foregroundStyle(budget.map { Theme.budget(tokens, of: $0) } ?? Theme.mono)
-                .padding(.horizontal, 7).padding(.vertical, 1)
-                .background(Theme.background, in: RoundedRectangle(cornerRadius: 6))
-                .fixedSize()
-                .help(budget == nil
-                      ? tr("Estimated tokens of the skill descriptions loaded in every session",
-                           "Tokens estimados de las descripciones de skills que se cargan en cada sesión")
-                      : tr("Estimated tokens of the skill descriptions loaded in every session, out of the budget for them",
-                           "Tokens estimados de las descripciones de skills que se cargan en cada sesión, sobre su presupuesto"))
-        }
-    }
-
     private var agents: some View {
         Card {
             SectionTitle(tr("Installed agents", "Agentes instalados"))
@@ -61,7 +40,7 @@ struct OverviewView: View {
                                     Text("v\(version)").font(.system(size: 12)).foregroundStyle(Theme.secondary)
                                 }
                                 Spacer(minLength: 8)
-                                tokenChip(host)
+                                TokenChip(inventory: inventory, host: host)
                             }
                             Text(summary(of: host)).font(.system(size: 12)).foregroundStyle(Theme.secondary).lineLimit(1)
                         }
@@ -134,10 +113,49 @@ struct OverviewView: View {
     /// The totals of the cards in the agent's detail, which says where they come from.
     private func summary(of host: Host) -> String {
         let skills = inventory.skillCount(of: host).total
-        let agents = inventory.agentCount(of: host).total
+        let agents = inventory.agentCount(of: host)?.total
+        let hooks = inventory.hookCount(of: host)?.total
         return ["\(skills) skill\(skills == 1 ? "" : "s")",
-                tr("\(agents) agent\(agents == 1 ? "" : "s")", "\(agents) agente\(agents == 1 ? "" : "s")"),
-                "\(inventory.mcpCount(of: host).total) MCP"].joined(separator: " · ")
+                agents.map { tr("\($0) agent\($0 == 1 ? "" : "s")", "\($0) agente\($0 == 1 ? "" : "s")") },
+                inventory.mcpCount(of: host).map { "\($0.total) MCP" },
+                hooks.map { "\($0) hook\($0 == 1 ? "" : "s")" }].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+/// The tokens an agent's skills take in every session, out of their budget if it has one.
+struct TokenChip: View {
+    @Environment(\.tr) private var tr
+    let inventory: Inventory
+    let host: Host
+    var fill = Theme.background
+
+    var body: some View {
+        let tokens = inventory.sessionTokens(of: host)
+        if tokens > 0 {
+            let budget = host.isClaudeCode ? inventory.skillBudget : nil
+            // No unit next to a budget: with it, the name of the agent would not fit in one line.
+            Text(budget.map { "\(tokenText(tokens))/\(tokenText($0))" }
+                 ?? "\(tokenText(tokens)) tok")
+                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .foregroundStyle(budget.map { Theme.budget(tokens, of: $0) } ?? Theme.mono)
+                .padding(.horizontal, 7).padding(.vertical, 1)
+                .background(fill, in: RoundedRectangle(cornerRadius: 6))
+                .fixedSize()
+                .help(budget.map(budgetHelp)
+                      ?? tr("Estimated tokens of the skill descriptions loaded in every session",
+                            "Tokens estimados de las descripciones de skills que se cargan en cada sesión"))
+        }
+    }
+
+    private func budgetHelp(_ budget: Int) -> String {
+        let window = (inventory.config?.contextWindow ?? 0) / 1000
+        return tr("Names and descriptions of these skills load in every session (about 4 characters per token). "
+                  + "The budget is skillListingBudgetFraction of a \(window)k context (\(budget) tokens); past it, "
+                  + "descriptions get cut and a skill may not be used when it should.",
+                  "Los nombres y descripciones de estas skills se cargan en cada sesión (unos 4 caracteres por "
+                  + "token). El presupuesto es skillListingBudgetFraction de un contexto de \(window)k "
+                  + "(\(budget) tokens); si se supera, las descripciones se recortan y una skill puede no usarse "
+                  + "cuando debería.")
     }
 }
 

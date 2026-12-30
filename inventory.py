@@ -91,6 +91,19 @@ AGENT_MCP = [
      ["opencode.json", "opencode.jsonc", ".opencode/opencode.json", ".opencode/opencode.jsonc"]),
 ]
 
+# Hooks of the agents other than Claude Code: global files, then files inside a project. From each agent's docs
+# (December 2026).
+AGENT_HOOKS = [
+    ("Cursor", [HOME / ".cursor" / "hooks.json"], [".cursor/hooks.json"]),
+]
+# Folders whose *.json files hold hooks (Grok Build CLI, December 2026).
+AGENT_HOOK_DIRS = [
+    ("Cursor", [HOME / ".grok" / "hooks"], [".grok/hooks"]),
+]
+# Agents whose docs say they also run the hooks in Claude Code's settings, general and per project (December
+# 2026). Grok Build has a setting to turn it off, on by default.
+CLAUDE_HOOKS_READERS = ["Cursor"]
+
 # Agent definitions of the agents other than Claude Code: .md files in their own folders, from each agent's
 # docs (December 2026). OpenCode also reads subfolders and the "agents" key of its configuration files.
 AGENT_AGENTS = [
@@ -124,6 +137,7 @@ if os.path.isdir(ANTIGRAVITY_HOME):
                    "Antigravity CLI (shared)", DECLARED, "Shared folder ~/.agents", "Antigravity CLI (built-in)"]})
     AGENT_MCP.append(
         ("Antigravity CLI", [HOME / ".gemini" / "config" / "mcp_config.json"], [".agents/mcp_config.json"]))
+    AGENT_HOOKS.append(("Antigravity CLI", [HOME / ".gemini" / "config" / "hooks.json"], [".agents/hooks.json"]))
     AGENT_AGENTS.append(("Antigravity CLI", HOME / ".gemini" / "config" / "agents", ".agents/agents"))
 
 # Origin for skills that ship with an agent, so they are not shown as the user's own.
@@ -555,21 +569,47 @@ def shorten(text):
     return text if len(text) <= MAX_LABEL else f"{text[:MAX_LABEL]}… {text_hash(text)}"
 
 
-def flatten_hooks(data, source):
+def flatten_hooks(data, source, file, project="", direct=False):
+    """`direct` also takes the hooks listed right under the event, without a group: Claude Code ignores them."""
     # Each hook repeats its event and matcher: uncut, a small file with long ones would fill the memory.
     rows = []
     for event, groups in as_dict(data.get("hooks")).items():
         event = shorten(event)
         for g in map(as_dict, as_list(groups)):
             matcher = shorten(g.get("matcher", ""))
-            for h in map(as_dict, as_list(g.get("hooks"))):
+            alone = direct and "hooks" not in g and any(k in g for k in ("command", "prompt", "url"))
+            for h in [g] if alone else map(as_dict, as_list(g.get("hooks"))):
                 rows.append({
                     "event": event, "matcher": matcher,
                     "type": str(h.get("type", "")),
                     # Never the text: it can carry tokens. The hash is enough to notice changes.
-                    "hash": text_hash(h.get("command") or h.get("prompt") or ""),
-                    "source": source,
+                    "hash": text_hash(h.get("command") or h.get("prompt") or h.get("url") or ""),
+                    "source": source, "file": str(file), "project": project,
                 })
+    return rows
+
+
+def agent_hooks(project=None):
+    """Hooks of the agents in AGENT_HOOKS and AGENT_HOOK_DIRS: the global ones, or those of one project."""
+    rows = []
+    sources = [(agent, [project / f for f in p_files] if project else g_files)
+               for agent, g_files, p_files in AGENT_HOOKS]
+    sources += [(agent, [f for d in ([project / f for f in p_dirs] if project else g_dirs)
+                         for f in children(d) if f.suffix == ".json" and is_file(f)])
+                for agent, g_dirs, p_dirs in AGENT_HOOK_DIRS]
+    for agent, files in sources:
+        for file in files:
+            if project:
+                source = f"project: {project.name} · {file.relative_to(project)}"
+            else:
+                source = f"~/{file.relative_to(HOME)}"
+            data = read_json(file)
+            # Antigravity has named groups, each with its events and an optional "enabled".
+            groups = map(as_dict, data.values()) if agent == "Antigravity CLI" else [as_dict(data.get("hooks"))]
+            for events in groups:
+                for row in flatten_hooks({"hooks": events}, source, file, project.name if project else "", True):
+                    row.update(agent=agent, type=row["type"] or "command", enabled=events.get("enabled") is not False)
+                    rows.append(row)
     return rows
 
 
@@ -662,7 +702,7 @@ def scan_plugins(settings_enabled):
             p_skills = scan_skills(path / "skills", {}, label)
             p_agents = scan_md_dir(path / "agents", label)
             p_cmds = scan_md_dir(path / "commands", label)
-            p_hooks = flatten_hooks(read_json(path / "hooks" / "hooks.json"), label)
+            p_hooks = flatten_hooks(read_json(path / "hooks" / "hooks.json"), label, path / "hooks" / "hooks.json")
             p_mcp = mcp_rows(read_json(path / ".mcp.json").get("mcpServers"), label)
             for lst, extra in ((p_skills, skills), (p_agents, agents), (p_cmds, commands),
                                (p_hooks, hooks), (p_mcp, mcps)):
@@ -806,7 +846,8 @@ def scan_projects(origins, claude_json, declared_roots):
         p_cmd = scan_md_dir(c / "commands", f"project: {label}")
         p_hk = []
         for f in ("settings.json", "settings.local.json"):
-            p_hk += flatten_hooks(read_json(c / f), f"project: {label}")
+            p_hk += flatten_hooks(read_json(c / f), f"project: {label}", c / f, label)
+        p_hk += agent_hooks(p)
         p_mcp = mcp_rows(read_json(p / ".mcp.json").get("mcpServers"), f"project: {label}",
                          file=p / ".mcp.json", project=label) + agent_mcp(p)
         wt = c / "worktrees"
@@ -850,8 +891,9 @@ def collect():
     user_agents = scan_md_dir(CLAUDE / "agents", "user")
     agents = user_agents + agent_agents() + p_agents + pr_agents
 
-    hooks = (flatten_hooks(settings, "settings.json") + flatten_hooks(local, "settings.local.json")
-             + p_hooks + pr_hooks)
+    hooks = (flatten_hooks(settings, "settings.json", CLAUDE / "settings.json")
+             + flatten_hooks(local, "settings.local.json", CLAUDE / "settings.local.json")
+             + agent_hooks() + p_hooks + pr_hooks)
 
     desktop = HOME / "Library/Application Support/Claude/claude_desktop_config.json"
     mcps = (mcp_rows(claude_json.get("mcpServers"), "~/.claude.json", file=HOME / ".claude.json")
@@ -886,7 +928,15 @@ def collect():
         "duplicates": find_duplicates(skills), "clashes": find_clashes(skills, agents_found),
         "declared_folders": sorted({str(root) for root in declared_roots}),
         "reads": {a["agent"]: a["reads"] for a in AGENT_SKILLS}, "claude_agents_readers": CLAUDE_AGENTS_READERS,
+        "claude_hooks_readers": CLAUDE_HOOKS_READERS,
+        # Whose files of each kind are read, so that the app tells "none" from "not read".
+        "covers": {kind: ["Claude Code"] + [agent for agent, _, _ in table] for kind, table in
+                   (("agents", AGENT_AGENTS), ("mcp", AGENT_MCP), ("hooks", AGENT_HOOKS))},
     }
+
+
+def hook_id(h):
+    return f"Hook · {h['source']} · {h['event']} · {h['matcher']} · {h['hash']}"
 
 
 def ids(data):
@@ -900,7 +950,7 @@ def ids(data):
     out |= {f"Agent · {a['source']} · {a['name']}" for a in data["agents"]}
     out |= {f"Command · {c['source']} · {c['name']}" for c in data["commands"]}
     out |= {f"Plugin · {p['name']}" for p in data["plugins"]}
-    out |= {f"Hook · {h['source']} · {h['event']} · {h['matcher']} · {h['hash']}" for h in data["hooks"]}
+    out |= {hook_id(h) for h in data["hooks"]}
     out |= {f"MCP · {m['source']} · {m['name']}" for m in data["mcp"]}
     out |= {f"Tool · {t['name']}" for t in data["tools"] if t["installed"]}
     out |= {f"App · {a['name']}" for a in data["apps"]}
@@ -908,12 +958,12 @@ def ids(data):
 
 
 def read_places(projects, declared):
-    """Everywhere the scanner looks: global skill folders, projects, their skill folders, the MCP files of
-    AGENT_MCP, the folders of AGENT_AGENTS and those a skills.json names, even empty or missing ones."""
+    """Everywhere the scanner looks: global skill folders, projects, their skill folders, the files of
+    AGENT_MCP and AGENT_HOOKS, the folders of AGENT_AGENTS and those a skills.json names, even empty or missing ones."""
     return ({str(root) for _, root, _ in SKILL_HOSTS} | set(projects)
             | {str(Path(p) / folder) for p in projects for _, folder in PROJECT_SKILL_DIRS}
-            | {str(f) for _, files, _ in AGENT_MCP for f in files}
-            | {str(Path(p) / f) for p in projects for _, _, files in AGENT_MCP for f in files}
+            | {str(f) for _, files, _ in AGENT_MCP + AGENT_HOOKS + AGENT_HOOK_DIRS for f in files}
+            | {str(Path(p) / f) for p in projects for _, _, files in AGENT_MCP + AGENT_HOOKS + AGENT_HOOK_DIRS for f in files}
             | {str(folder) for _, folder, _ in AGENT_AGENTS}
             | {str(Path(p) / folder) for p in projects for _, _, folder in AGENT_AGENTS}
             | set(declared))
@@ -944,6 +994,12 @@ def already_there(data, added, before):
     for m in data["mcp"]:
         if m["agent"] in {agent for agent, _, _ in AGENT_MCP}:
             folders.setdefault(f"MCP · {m['source']} · {m['name']}", set()).add(m["file"])
+    hook_dirs = ({str(d) for _, dirs, _ in AGENT_HOOK_DIRS for d in dirs}
+                 | {str(Path(p["path"]) / d) for p in data["projects"] for _, _, dirs in AGENT_HOOK_DIRS for d in dirs})
+    for h in data["hooks"]:
+        if h.get("agent"):
+            parent = str(Path(h["file"]).parent)
+            folders.setdefault(hook_id(h), set()).add(parent if parent in hook_dirs else h["file"])
     # Agents carry no path: their source is the folder, from the home or from a project with that name.
     for a in data["agents"]:
         if a.get("agent"):

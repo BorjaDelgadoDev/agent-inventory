@@ -22,6 +22,7 @@ FIXTURE = {
     }},
     ".cursor/mcp.json": {"mcpServers": {
         "cursor": {"type": "stdio", "command": "srv", "args": ["LEAK_c_args"], "env": {"K": "LEAK_c_env"}}}},
+    ".cursor/hooks.json": {"version": 1, "hooks": {"stop": [{"command": "notify --token LEAK_c_hook"}]}},
     ".gemini/settings.json": {"apiKey": "LEAK_g_key", "mcpServers": {
         "gemini": {"httpUrl": "https://u:LEAK_g_user@g.example/LEAK_g_path", "headers": {"X": "LEAK_g_header"}}}},
     ".config/opencode/opencode.json": {"provider": {"key": "LEAK_o_key"}, "mcp": {"servers": {
@@ -65,7 +66,7 @@ class ScannerTest(unittest.TestCase):
         data = json.loads((self.out / "inventory.json").read_text(encoding="utf-8"))
         self.assertEqual({"url", "inline", "prefixed", "split", "header", "cursor", "gemini", "opencode"},
                          {m["name"] for m in data["mcp"]})
-        self.assertEqual(2, len(data["hooks"]))
+        self.assertEqual(3, len(data["hooks"]))
         self.assertEqual({"https://git.example/repo.git", "git.example:org/repo.git"},
                          {m["repo"] for m in data["marketplaces"]})
 
@@ -106,6 +107,8 @@ class MalformedConfigTest(unittest.TestCase):
              ".claude/settings.json", ".claude/plugins/installed_plugins.json",
              ".claude/plugins/known_marketplaces.json", "out/last.json", "out/changes.json",
              ".cursor/mcp.json", ".gemini/settings.json", ".config/opencode/opencode.json",
+             ".cursor/hooks.json", ".gemini/config/hooks.json", ".gemini/antigravity-cli/settings.json",
+             "projects/repo/.cursor/hooks.json", "projects/repo/.agents/hooks.json",
              "projects/repo/.cursor/mcp.json", "projects/repo/.gemini/settings.json", "projects/repo/opencode.jsonc")
     SHAPES = (
         [], [1], "text", 5, None,
@@ -547,6 +550,62 @@ class AgentAgentsTest(unittest.TestCase):
         self.write(".cursor/agents/later.md", "")
         latest = self.scan()["changes"][0]
         self.assertEqual((["Agent · ~/.cursor/agents · later"], None), (latest["added"], latest.get("found")))
+
+
+class AgentHooksTest(unittest.TestCase):
+    """Hooks of the agents other than Claude Code."""
+
+    setUp, scan, write = SkillSourcesTest.setUp, SkillSourcesTest.scan, AgentMcpTest.write
+
+    ANTIGRAVITY = {
+        "lint": {"PostToolUse": [{"matcher": "run_command", "hooks": [{"type": "command", "command": "s3cret"}]}]},
+        "off": {"enabled": False, "Stop": [{"command": "s3cret"}]}}
+
+    def test_each_agent_and_project(self):
+        self.write(".claude/settings.json", {"hooks": {
+            "Stop": [{"hooks": [{"type": "command", "command": "a"}]}, {"command": "Claude Code ignores this one"}]}})
+        self.write(".cursor/hooks.json", {"version": 1, "hooks": {
+            "preToolUse": [{"command": "s3cret", "matcher": "Shell"}, {"matcher": "nothing to run"}]}})
+        self.write("Projects/app/.cursor/hooks.json", {"hooks": {"stop": [{"type": "prompt", "prompt": "s3cret"}]}})
+        self.write(".grok/hooks/guard.json", {"hooks": {
+            "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "s3cret"}]}]}})
+        self.write("Projects/app/.grok/hooks/notify.json", {"hooks": {
+            "PostToolUse": [{"hooks": [{"type": "http", "url": "https://s3cret.example/hook"}]}]}})
+        self.write(".gemini/config/hooks.json", self.ANTIGRAVITY)
+        self.assertEqual({None, "Cursor"}, {h.get("agent") for h in self.scan()["hooks"]})
+
+        self.write(".gemini/antigravity-cli/settings.json", {})
+        self.write("Projects/app/.agents/hooks.json", {"p": {"PreInvocation": [{"command": "x"}]}})
+        data = self.scan()
+        self.assertEqual({
+            (None, "settings.json", "Stop", "", "command", "", None),
+            ("Cursor", "~/.cursor/hooks.json", "preToolUse", "Shell", "command", "", True),
+            ("Cursor", "project: app · .cursor/hooks.json", "stop", "", "prompt", "app", True),
+            ("Cursor", "~/.grok/hooks/guard.json", "PreToolUse", "Bash", "command", "", True),
+            ("Cursor", "project: app · .grok/hooks/notify.json", "PostToolUse", "", "http", "app", True),
+            ("Antigravity CLI", "~/.gemini/config/hooks.json", "PostToolUse", "run_command", "command", "", True),
+            ("Antigravity CLI", "~/.gemini/config/hooks.json", "Stop", "", "command", "", False),
+            ("Antigravity CLI", "project: app · .agents/hooks.json", "PreInvocation", "", "command", "app", True),
+        }, {(h.get("agent"), h["source"], h["event"], h["matcher"], h["type"], h["project"], h.get("enabled"))
+            for h in data["hooks"]})
+        self.assertEqual(3, data["projects"][0]["hooks"])
+        self.assertEqual(["Claude Code", "Cursor", "Antigravity CLI"], data["covers"]["hooks"])
+        self.assertNotIn("s3cret", json.dumps(data))
+
+    def test_hooks_a_newer_scanner_finds_are_not_installs(self):
+        self.write(".cursor/hooks.json", {"hooks": {"stop": [{"command": "old"}]}})
+        self.write(".grok/hooks/guard.json", {"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "old"}]}]}})
+        self.scan()
+        last = self.home / "out" / "last.json"
+        data = json.loads(last.read_text(encoding="utf-8"))
+        data["sources"] = [s for s in data["sources"] if not s.endswith(("hooks.json", ".grok/hooks"))]
+        data["ids"] = [i for i in data["ids"] if not i.startswith("Hook")]
+        last.write_text(json.dumps(data), encoding="utf-8")
+        latest = self.scan()["changes"][0]
+        self.assertEqual(([], 2), (latest["added"], len(latest.get("found", []))))
+        self.write(".cursor/hooks.json", {"hooks": {"stop": [{"command": "old"}, {"command": "new"}]}})
+        latest = self.scan()["changes"][0]
+        self.assertEqual((1, None), (len(latest["added"]), latest.get("found")))
 
 
 class SpanishIdsTest(unittest.TestCase):

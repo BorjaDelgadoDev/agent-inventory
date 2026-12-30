@@ -8,14 +8,17 @@ struct HostDetailView: View {
     @Binding var route: Route
 
     var body: some View {
-        DetailHeader(title: tr.value(host.name), subtitle: subtitle, back: { route = .tab(.overview) }) {
-            HostTile(name: host.name, size: 40)
+        HStack(spacing: 8) {
+            DetailHeader(title: tr.value(host.name), subtitle: subtitle, back: { route = .tab(.overview) }) {
+                HostTile(name: host.name, size: 40)
+            }
+            TokenChip(inventory: inventory, host: host, fill: Theme.raised)
         }
         ScrollView {
             VStack(spacing: 10) {
                 stats
                 if !host.allSkills.isEmpty { heaviest }
-                if !borrowed.isEmpty || !borrowedAgents.isEmpty { alsoReads }
+                if !borrowed.isEmpty || !borrowedAgents.isEmpty || !borrowedHooks.isEmpty { alsoReads }
                 ForEach(ItemKind.inDetail.filter { $0.hasHosts || host.isClaudeCode }, id: \.self) { kind in
                     let items = inventory.items(kind, tr, host: host.name)
                     if !items.isEmpty { ItemsPreview(kind: kind, items: items, host: host.name, route: $route) }
@@ -33,34 +36,21 @@ struct HostDetailView: View {
             countTile("Skills", inventory.skillCount(of: host), note: builtInNote)
             countTile(tr("Agents", "Agentes"), inventory.agentCount(of: host))
             countTile("MCP", inventory.mcpCount(of: host))
-            if host.isClaudeCode, let budget = inventory.skillBudget {
-                StatTile(title: "Tokens", value: tokenText(host.tokens), color: Theme.budget(host.tokens, of: budget),
-                         note: tr("of \(tokenText(budget))", "de \(tokenText(budget))"))
-                    .help(budgetHelp(budget))
-            } else {
-                StatTile(title: "Tokens", value: tokenText(inventory.sessionTokens(of: host)),
-                         color: Theme.accent, note: tr("from skills", "de las skills"))
-            }
+            countTile("Hooks", inventory.hookCount(of: host))
         }
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func countTile(_ title: String, _ count: ItemCount, note: String? = nil) -> StatTile {
-        StatTile(title: title, value: "\(count.total)", color: count.total > 0 ? Theme.text : Theme.label,
-                 valueHelp: tr("Total available, including what it reads from other folders",
-                               "Total disponible, contando lo que lee de otras carpetas"),
-                 general: count.total > 0 ? count.general : nil, note: note, inProjects: count.inProjects)
-    }
-
-    private func budgetHelp(_ budget: Int) -> String {
-        let window = (inventory.config?.contextWindow ?? 0) / 1000
-        return tr("Names and descriptions of these skills load in every session (about 4 characters per token). "
-                  + "The budget is skillListingBudgetFraction of a \(window)k context (\(budget) tokens); past it, "
-                  + "descriptions get cut and a skill may not be used when it should.",
-                  "Los nombres y descripciones de estas skills se cargan en cada sesión (unos 4 caracteres por "
-                  + "token). El presupuesto es skillListingBudgetFraction de un contexto de \(window)k "
-                  + "(\(budget) tokens); si se supera, las descripciones se recortan y una skill puede no usarse "
-                  + "cuando debería.")
+    /// Without a count, a dash: the scanner does not read those files, which is not the same as having none.
+    private func countTile(_ title: String, _ count: ItemCount?, note: String? = nil) -> StatTile {
+        let total = count?.total ?? 0
+        return StatTile(title: title, value: count.map { "\($0.total)" } ?? "–", color: total > 0 ? Theme.text : Theme.label,
+                        valueHelp: count == nil
+                            ? tr("Agent Inventory does not read them for this agent yet",
+                                 "Agent Inventory todavía no los lee para este agente")
+                            : tr("Total available, including what it reads from other folders",
+                                 "Total disponible, contando lo que lee de otras carpetas"),
+                        general: total > 0 ? count?.general : nil, note: note, inProjects: count?.inProjects ?? 0)
     }
 
     /// Where each agent keeps its global configuration.
@@ -89,7 +79,9 @@ struct HostDetailView: View {
 
     private var borrowedAgents: [Inventory.Agent] { inventory.borrowedAgents(of: host) }
 
-    /// Skills and agents this agent has without a copy of its own.
+    private var borrowedHooks: [Inventory.Hook] { inventory.borrowedHooks(of: host) }
+
+    /// Skills, agents and hooks this agent has without a copy of its own.
     private var alsoReads: some View {
         Card(padding: EdgeInsets(top: 12, leading: 8, bottom: 6, trailing: 8)) {
             SectionTitle(tr("Also reads", "También lee"))
@@ -105,6 +97,8 @@ struct HostDetailView: View {
             }
             agentsRow(borrowedAgents.filter { !$0.isFromProject }, folder: "~/.claude/agents")
             agentsRow(borrowedAgents.filter(\.isFromProject), folder: ".claude/agents")
+            hooksRow(borrowedHooks.filter { !$0.isFromProject }, file: "~/.claude/settings.json")
+            hooksRow(borrowedHooks.filter(\.isFromProject), file: ".claude/settings.json")
         }
     }
 
@@ -131,6 +125,20 @@ struct HostDetailView: View {
                           : tr("\(agents.count) agents", "\(agents.count) agentes"))
                 .padding(8)
                 .help(agents.map(\.name).joined(separator: ", "))
+        }
+    }
+
+    @ViewBuilder
+    private func hooksRow(_ hooks: [Inventory.Hook], file: String) -> some View {
+        if !hooks.isEmpty {
+            let projects = Set(hooks.compactMap(\.project).filter { !$0.isEmpty }).sorted()
+            ResultRow(name: file,
+                      detail: (projects.isEmpty ? tr("In every session", "En todas las sesiones")
+                          : tr("In ", "En ") + projects.joined(separator: ", ")) + tr(" · can be turned off", " · se puede desactivar"),
+                      trailing: "\(hooks.count) hook\(hooks.count == 1 ? "" : "s")")
+                .padding(8)
+                .help(tr("On by default. To turn it off: Agents > Third-Party Imports, in its settings",
+                         "Activado por defecto. Para quitarlo: Agents > Third-Party Imports, en sus ajustes"))
         }
     }
 
