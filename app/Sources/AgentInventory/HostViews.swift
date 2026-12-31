@@ -18,7 +18,8 @@ struct HostDetailView: View {
             VStack(spacing: 10) {
                 stats
                 if !host.allSkills.isEmpty { heaviest }
-                if !borrowed.isEmpty || !borrowedAgents.isEmpty || !borrowedHooks.isEmpty { alsoReads }
+                if !borrowed.isEmpty || !borrowedAgents.isEmpty || !borrowedHooks.isEmpty || !borrowedMcp.isEmpty
+                    || !inventory.borrowedPlugins(of: host).isEmpty { alsoReads }
                 ForEach(ItemKind.inDetail.filter { $0.hasHosts || host.isClaudeCode }, id: \.self) { kind in
                     let items = inventory.items(kind, tr, host: host.name)
                     if !items.isEmpty { ItemsPreview(kind: kind, items: items, host: host.name, route: $route) }
@@ -35,27 +36,29 @@ struct HostDetailView: View {
         HStack(alignment: .top, spacing: 8) {
             countTile("Skills", inventory.skillCount(of: host), note: builtInNote)
             countTile(tr("Agents", "Agentes"), inventory.agentCount(of: host))
-            countTile("MCP", inventory.mcpCount(of: host))
+            countTile("MCP", inventory.mcpCount(of: host), note: mcpNote, help: mcpHelp)
             countTile("Hooks", inventory.hookCount(of: host))
         }
         .fixedSize(horizontal: false, vertical: true)
     }
 
     /// Without a count, a dash: the scanner does not read those files, which is not the same as having none.
-    private func countTile(_ title: String, _ count: ItemCount?, note: String? = nil) -> StatTile {
+    private func countTile(_ title: String, _ count: ItemCount?, note: String? = nil, help: String? = nil) -> StatTile {
         let total = count?.total ?? 0
         return StatTile(title: title, value: count.map { "\($0.total)" } ?? "–", color: total > 0 ? Theme.text : Theme.label,
-                        valueHelp: count == nil
+                        valueHelp: help ?? (count == nil
                             ? tr("Agent Inventory does not read them for this agent yet",
                                  "Agent Inventory todavía no los lee para este agente")
                             : tr("Total available, including what it reads from other folders",
-                                 "Total disponible, contando lo que lee de otras carpetas"),
+                                 "Total disponible, contando lo que lee de otras carpetas")),
                         general: total > 0 ? count?.general : nil, note: note, inProjects: count?.inProjects ?? 0)
     }
 
     /// Where each agent keeps its global configuration.
     private static let folders = [
-        "Claude Code": "~/.claude", "Cursor": "~/.cursor", "Grok Build": "~/.cursor", "Gemini CLI": "~/.gemini",
+        "Claude Code": "~/.claude", "Cursor": "~/.cursor", "Grok Build": "~/.cursor", "Cursor CLI": "~/.cursor",
+        "Grok Build CLI": "~/.grok",
+        "Gemini CLI": "~/.gemini",
         "Antigravity CLI": "~/.gemini/config",
         "OpenCode": "~/.config/opencode", "Codex": "~/.codex",
     ]
@@ -79,6 +82,17 @@ struct HostDetailView: View {
 
     private var borrowedAgents: [Inventory.Agent] { inventory.borrowedAgents(of: host) }
 
+    private var borrowedMcp: [Inventory.Mcp] { inventory.borrowedMcp(of: host) }
+
+    /// Grok Build's CLI keeps its servers in a TOML file, which the scanner cannot read.
+    private var mcpNote: String? { host.name == Inventory.grokCLI ? tr("+ its own", "+ los suyos") : nil }
+
+    private var mcpHelp: String? {
+        guard host.name == Inventory.grokCLI else { return nil }
+        return tr("A name repeated in several files counts once. Agent Inventory does not read the servers in ~/.grok/config.toml yet",
+                  "Un nombre repetido en varios archivos cuenta una vez. Agent Inventory todavía no lee los servidores de ~/.grok/config.toml")
+    }
+
     private var borrowedHooks: [Inventory.Hook] { inventory.borrowedHooks(of: host) }
 
     /// Skills, agents and hooks this agent has without a copy of its own.
@@ -95,11 +109,48 @@ struct HostDetailView: View {
                     .padding(8)
                     .help(ownerHelp(group))
             }
-            agentsRow(borrowedAgents.filter { !$0.isFromProject }, folder: "~/.claude/agents")
-            agentsRow(borrowedAgents.filter(\.isFromProject), folder: ".claude/agents")
-            hooksRow(borrowedHooks.filter { !$0.isFromProject }, file: "~/.claude/settings.json")
+            ForEach([nil, Inventory.grokCLI], id: \.self) { owner in
+                let agents = borrowedAgents.filter { $0.agent == owner }
+                let folder = owner == nil ? ".claude/agents" : ".grok/agents"
+                agentsRow(agents.filter { !$0.isFromProject }, folder: "~/" + folder)
+                agentsRow(agents.filter(\.isFromProject), folder: folder)
+            }
+            ForEach(["settings.json", "settings.local.json"], id: \.self) { file in
+                hooksRow(borrowedHooks.filter { $0.source == file }, file: "~/.claude/" + file)
+            }
             hooksRow(borrowedHooks.filter(\.isFromProject), file: ".claude/settings.json")
+            ForEach(mcpFiles, id: \.name) { mcpRow($0.servers, file: $0.name) }
+            ForEach(inventory.borrowedPlugins(of: host)) { pluginRow($0) }
         }
+    }
+
+    /// Its borrowed servers by file: "~/.claude.json", or ".mcp.json" inside projects.
+    private var mcpFiles: [(name: String, servers: [Inventory.Mcp])] {
+        Dictionary(grouping: borrowedMcp) { ($0.source ?? "").components(separatedBy: " · ").last ?? "" }
+            .map { (name: $0.key.hasPrefix("project: ") ? ".mcp.json" : $0.key, servers: $0.value) }
+            .reduce(into: [String: [Inventory.Mcp]]()) { $0[$1.name, default: []] += $1.servers }
+            .sorted { $0.key > $1.key }.map { (name: $0.key, servers: $0.value) }
+    }
+
+    private func pluginRow(_ plugin: BorrowedPlugin) -> some View {
+        let agents = plugin.agents.count == 1 ? tr("agent", "agente") : tr("agents", "agentes")
+        let parts = [(plugin.skills.count == 1 ? "skill" : "skills", plugin.skills.count), (agents, plugin.agents.count),
+                     (plugin.hooks.count == 1 ? "hook" : "hooks", plugin.hooks.count), ("MCP", plugin.mcp.count)]
+        return ResultRow(name: "Plugin \(plugin.name)",
+                         detail: parts.filter { $0.1 > 0 }.map { "\($0.1) \($0.0)" }.joined(separator: " · "),
+                         trailing: "")
+            .padding(8)
+            .help(tr("Installed for Claude Code and turned on there", "Instalado para Claude Code y activado allí"))
+    }
+
+    private func mcpRow(_ servers: [Inventory.Mcp], file: String) -> some View {
+        let projects = Set(servers.compactMap(\.project).filter { !$0.isEmpty }).sorted()
+        return ResultRow(name: file,
+                         detail: projects.isEmpty ? tr("In every session", "En todas las sesiones")
+                             : tr("In ", "En ") + projects.joined(separator: ", "),
+                         trailing: "\(servers.count) MCP")
+            .padding(8)
+            .help(servers.map(\.name).joined(separator: ", "))
     }
 
     private func ownerHelp(_ group: BorrowedSkills) -> String {
@@ -132,13 +183,20 @@ struct HostDetailView: View {
     private func hooksRow(_ hooks: [Inventory.Hook], file: String) -> some View {
         if !hooks.isEmpty {
             let projects = Set(hooks.compactMap(\.project).filter { !$0.isEmpty }).sorted()
+            // Grok Build's app has a setting and its CLI a key; nothing says that Cursor CLI has either.
+            let isGrokCLI = host.name == Inventory.grokCLI
+            let canTurnOff = host.name != Inventory.cursorCLI
             ResultRow(name: file,
                       detail: (projects.isEmpty ? tr("In every session", "En todas las sesiones")
-                          : tr("In ", "En ") + projects.joined(separator: ", ")) + tr(" · can be turned off", " · se puede desactivar"),
+                          : tr("In ", "En ") + projects.joined(separator: ", "))
+                          + (canTurnOff ? tr(" · can be turned off", " · se puede desactivar") : ""),
                       trailing: "\(hooks.count) hook\(hooks.count == 1 ? "" : "s")")
                 .padding(8)
-                .help(tr("On by default. To turn it off: Agents > Third-Party Imports, in its settings",
-                         "Activado por defecto. Para quitarlo: Agents > Third-Party Imports, en sus ajustes"))
+                .help(!canTurnOff ? "" : isGrokCLI
+                    ? tr("On by default. To turn it off: hooks = false in the compat tables of ~/.grok/config.toml",
+                         "Activado por defecto. Para quitarlo: hooks = false en las tablas compat de ~/.grok/config.toml")
+                    : tr("On by default. To turn it off: Agents > Third-Party Imports, in its settings",
+                                      "Activado por defecto. Para quitarlo: Agents > Third-Party Imports, en sus ajustes"))
         }
     }
 
@@ -340,7 +398,7 @@ struct SkillGroup: Identifiable {
             return SkillGroup(path: path, title: "Plugin \(origin.dropFirst(8))", scope: always, folder: "",
                               isProject: false, skills: [])
         }
-        let builtIn = path.hasSuffix("/skills-cursor") || path.hasSuffix("/builtin/skills")
+        let builtIn = path.hasSuffix("/skills-cursor") || path.hasSuffix("/.grok/bundled/skills") || path.hasSuffix("/builtin/skills")
         return SkillGroup(path: path, title: builtIn ? tr("Built-in", "Integradas") : tr("General", "Generales"),
                           scope: always, folder: short, isProject: false, skills: [])
     }

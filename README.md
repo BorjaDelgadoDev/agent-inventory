@@ -117,13 +117,17 @@ Also:
 | Agent | Skills | Agents | MCP servers | Hooks | Commands and plugins |
 | --- | :-: | :-: | :-: | :-: | :-: |
 | Claude Code | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Grok Build / Cursor | ✅ | ✅ | ✅ | ✅ | – |
+| Grok Build / Cursor (app) | ✅ | ✅ | ✅ | ✅ | – |
+| Grok Build CLI | ✅ | ✅ | ✅\* | ✅ | – |
+| Cursor CLI | ✅ | ✅ | ✅ | ✅ | – |
 | Gemini CLI | ✅ | ✅ | ✅ | – | – |
 | Antigravity CLI | ✅ | ✅ | ✅ | ✅ | – |
 | OpenCode | ✅ | ✅ | ✅ | – | – |
 | Codex | ✅ | – | – | – | – |
 | GitHub Copilot | ✅ | – | – | – | – |
 | Junie | ✅ | – | – | – | – |
+
+\* Only the ones it takes from Claude Code and Cursor, not those in `~/.grok/config.toml`.
 
 A dash means Agent Inventory does not read it, not that the agent lacks it. Antigravity CLI only shows up once you have run it. Is yours missing? [Open an issue](https://github.com/BorjaDelgadoDev/agent-inventory/issues).
 
@@ -313,13 +317,17 @@ Además:
 | Agente | Skills | Agentes | Servidores MCP | Hooks | Comandos y plugins |
 | --- | :-: | :-: | :-: | :-: | :-: |
 | Claude Code | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Grok Build / Cursor | ✅ | ✅ | ✅ | ✅ | – |
+| Grok Build / Cursor (app) | ✅ | ✅ | ✅ | ✅ | – |
+| Grok Build CLI | ✅ | ✅ | ✅\* | ✅ | – |
+| Cursor CLI | ✅ | ✅ | ✅ | ✅ | – |
 | Gemini CLI | ✅ | ✅ | ✅ | – | – |
 | Antigravity CLI | ✅ | ✅ | ✅ | ✅ | – |
 | OpenCode | ✅ | ✅ | ✅ | – | – |
 | Codex | ✅ | – | – | – | – |
 | GitHub Copilot | ✅ | – | – | – | – |
 | Junie | ✅ | – | – | – | – |
+
+\* Solo los que toma de Claude Code y Cursor, no los de `~/.grok/config.toml`.
 
 Un guion significa que Agent Inventory no lo lee, no que el agente no lo tenga. Antigravity CLI solo aparece una vez que lo has ejecutado. ¿Falta el tuyo? [Abre un issue](https://github.com/BorjaDelgadoDev/agent-inventory/issues).
 

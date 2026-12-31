@@ -299,9 +299,115 @@ class SkillSourcesTest(unittest.TestCase):
     def test_folders_each_agent_reads_are_listed(self):
         data = self.scan()
         reads = data["reads"]
-        self.assertEqual(["Cursor"], data["claude_agents_readers"])
+        self.assertEqual(["Cursor", "Cursor CLI", "Grok Build CLI"], data["claude_agents_readers"])
         self.assertIn("Claude Code", reads["OpenCode"])
         self.assertNotIn("Claude Code", reads["Gemini CLI"])
+
+    def program(self, path, output):
+        file = self.home / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(f"#!/bin/sh\necho '{output}'\n", encoding="utf-8")
+        file.chmod(0o755)
+
+    def install_cursor_cli(self):
+        self.program(".local/bin/cursor-agent", "2026.12.29-c9d2c23")
+
+    def install_grok_cli(self, *names):
+        """As its installer does: links to ~/.grok/bin/agent-host, which links to the download."""
+        self.program(".grok/downloads/agent-host-0.2.1", "grok 0.2.1 (abc123)")
+        (self.home / ".grok/bin").mkdir()
+        (self.home / ".grok/bin/agent-host").symlink_to("../downloads/agent-host-0.2.1")
+        (self.home / ".local/bin").mkdir(parents=True, exist_ok=True)
+        for name in names:
+            (self.home / ".local/bin" / name).symlink_to(self.home / ".grok/bin/agent-host")
+
+    def versions(self):
+        return {t["name"]: t["version"] for t in self.scan()["tools"]
+                if t["installed"] and t["name"] in ("cursor", "cursor-agent", "grok")}
+
+    def test_a_new_grok_cli_is_not_cursor_cli(self):
+        self.install_grok_cli("grok", "agent", "cursor-agent")
+        self.assertEqual({"grok": "grok 0.2.1 (abc123)"}, self.versions())
+
+    def test_cursor_cli_that_switched_to_grok_counts_as_grok(self):
+        self.install_cursor_cli()
+        self.program(".local/bin/cursor", "excluding the current shim")
+        self.program(".local/bin/grok", "another program")
+        self.assertEqual({"cursor-agent": "2026.12.29-c9d2c23"}, self.versions())
+        self.install_grok_cli("agent")
+        both = {"cursor-agent": "2026.12.29-c9d2c23", "grok": "grok 0.2.1 (abc123)"}
+        self.assertEqual(both, self.versions())  # Installed apart: Cursor's command still runs Cursor.
+        (self.home / ".cursor").mkdir(exist_ok=True)
+        (self.home / ".cursor/grok-switch.json").write_text('{"schema": 1, "state": "active"}', encoding="utf-8")
+        self.assertEqual({"grok": "grok 0.2.1 (abc123)"}, self.versions())
+
+    def test_grok_cli_files_are_its_own(self):
+        self.open_project()
+        self.install_grok_cli("grok")
+        self.skill(".grok/skills", "same")
+        self.skill("Somewhere/app/.grok/skills", "same")
+        self.skill(".grok/bundled/skills", "goal")
+        self.skill(".cursor/skills-cursor", "goal")
+        for folder in (".grok/agents", "Somewhere/app/.grok/agents"):
+            (self.home / folder).mkdir()
+            (self.home / folder / "a.md").write_text("---\nname: a\n---\n", encoding="utf-8")
+        data = self.scan()
+        [clash] = data["clashes"]
+        self.assertEqual(("Grok Build CLI", [(".grok/skills", True), ("~/.grok/skills", False)]),
+                         (clash["agent"], [(c["folder"], c["used"]) for c in clash["copies"]]))
+        self.assertEqual(["same"], [d["name"] for d in data["duplicates"]])  # Not the built-in "goal".
+        self.assertEqual("Grok Build CLI", data["skills"]["Grok Build CLI (built-in)"][0]["origin"])
+        self.assertEqual([("Grok Build CLI", "~/.grok/agents"), ("Grok Build CLI", "project: app · .grok/agents")],
+                         [(a["agent"], a["source"]) for a in data["agents"]])
+
+    def test_cursor_cli_counts_only_if_its_command_is_installed(self):
+        self.open_project()
+        self.skill(".cursor/skills", "same")
+        self.skill("Somewhere/app/.claude/skills", "same")
+        self.assertEqual({"Cursor"}, {c["agent"] for c in self.scan()["clashes"]})
+        self.install_cursor_cli()
+        data = self.scan()
+        self.assertEqual({"Cursor", "Cursor CLI"}, {c["agent"] for c in data["clashes"]})
+        [tool] = [t for t in data["tools"] if t["name"] == "cursor-agent"]
+        self.assertEqual((True, "2026.12.29-c9d2c23"), (tool["installed"], tool["version"]))
+        self.assertEqual(["Tool · cursor-agent"], data["changes"][0]["added"])
+
+    def test_the_editors_cursor_is_found_behind_the_cli_script(self):
+        self.program(".local/bin/cursor", "excluding the current shim")
+        self.program(".volta/bin/cursor", "3.1.0")  # A folder that is searched later.
+        self.assertEqual({"cursor": "3.1.0"}, self.versions())
+
+    def test_updating_only_hides_the_tools_that_are_new_to_the_scanner(self):
+        self.scan()
+        last = self.home / "out" / "last.json"
+        data = json.loads(last.read_text(encoding="utf-8"))
+        data["sources"] = [s for s in data["sources"] if not s.startswith("tool: ")]
+        last.write_text(json.dumps(data), encoding="utf-8")
+        self.install_cursor_cli()
+        self.program(".local/bin/mobiai", "1.0")
+        latest = self.scan()["changes"][0]
+        self.assertEqual((["Tool · mobiai"], ["Tool · cursor-agent"]), (latest["added"], latest.get("found")))
+
+    def test_plugin_rows_name_their_plugin_once(self):
+        entries = {}
+        for key, scopes in (("p@one", 2), ("p@two", 1)):
+            folder = f".claude/plugins/cache/{key}"
+            self.skill(f"{folder}/skills", key[2:])
+            entries[key] = [{"installPath": str(self.home / folder)}] * scopes
+        (self.home / ".claude/plugins/installed_plugins.json").write_text(json.dumps({"plugins": entries}), encoding="utf-8")
+        self.assertEqual([("one", "p@one"), ("one", None), ("two", "p@two")],
+                         [(s["name"], s.get("plugin")) for s in self.scan()["skills"]["Claude Code"]])
+
+    def test_a_tool_only_a_newer_scanner_looks_for_is_not_an_install(self):
+        self.install_cursor_cli()
+        self.scan()
+        last = self.home / "out" / "last.json"
+        data = json.loads(last.read_text(encoding="utf-8"))
+        data["sources"].remove("tool: cursor-agent")
+        data["ids"].remove("Tool · cursor-agent")
+        last.write_text(json.dumps(data), encoding="utf-8")
+        latest = self.scan()["changes"][0]
+        self.assertEqual(([], ["Tool · cursor-agent"]), (latest["added"], latest.get("found")))
 
     def test_codex_loads_both_copies(self):
         self.open_project()
@@ -572,7 +678,7 @@ class AgentHooksTest(unittest.TestCase):
         self.write("Projects/app/.grok/hooks/notify.json", {"hooks": {
             "PostToolUse": [{"hooks": [{"type": "http", "url": "https://s3cret.example/hook"}]}]}})
         self.write(".gemini/config/hooks.json", self.ANTIGRAVITY)
-        self.assertEqual({None, "Cursor"}, {h.get("agent") for h in self.scan()["hooks"]})
+        self.assertEqual({None, "Cursor", "Grok Build CLI"}, {h.get("agent") for h in self.scan()["hooks"]})
 
         self.write(".gemini/antigravity-cli/settings.json", {})
         self.write("Projects/app/.agents/hooks.json", {"p": {"PreInvocation": [{"command": "x"}]}})
@@ -581,15 +687,15 @@ class AgentHooksTest(unittest.TestCase):
             (None, "settings.json", "Stop", "", "command", "", None),
             ("Cursor", "~/.cursor/hooks.json", "preToolUse", "Shell", "command", "", True),
             ("Cursor", "project: app · .cursor/hooks.json", "stop", "", "prompt", "app", True),
-            ("Cursor", "~/.grok/hooks/guard.json", "PreToolUse", "Bash", "command", "", True),
-            ("Cursor", "project: app · .grok/hooks/notify.json", "PostToolUse", "", "http", "app", True),
+            ("Grok Build CLI", "~/.grok/hooks/guard.json", "PreToolUse", "Bash", "command", "", True),
+            ("Grok Build CLI", "project: app · .grok/hooks/notify.json", "PostToolUse", "", "http", "app", True),
             ("Antigravity CLI", "~/.gemini/config/hooks.json", "PostToolUse", "run_command", "command", "", True),
             ("Antigravity CLI", "~/.gemini/config/hooks.json", "Stop", "", "command", "", False),
             ("Antigravity CLI", "project: app · .agents/hooks.json", "PreInvocation", "", "command", "app", True),
         }, {(h.get("agent"), h["source"], h["event"], h["matcher"], h["type"], h["project"], h.get("enabled"))
             for h in data["hooks"]})
         self.assertEqual(3, data["projects"][0]["hooks"])
-        self.assertEqual(["Claude Code", "Cursor", "Antigravity CLI"], data["covers"]["hooks"])
+        self.assertEqual(["Claude Code", "Cursor", "Antigravity CLI", "Grok Build CLI"], data["covers"]["hooks"])
         self.assertNotIn("s3cret", json.dumps(data))
 
     def test_hooks_a_newer_scanner_finds_are_not_installs(self):

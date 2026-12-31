@@ -28,11 +28,14 @@ MAX_INT_DIGITS = 4300  # The limit newer versions of Python apply by default.
 MAX_LABEL = 500  # Characters kept of a text that is repeated in many rows.
 DEFAULT_SKILL_BUDGET = 0.01  # Claude Code's default skillListingBudgetFraction.
 CLAUDE = HOME / ".claude"
+GROK = HOME / ".grok"
 
 SKILL_HOSTS = [
     ("Claude Code", CLAUDE / "skills", ["claude"]),
     ("Cursor", HOME / ".cursor" / "skills", ["cursor"]),
     ("Cursor (built-in)", HOME / ".cursor" / "skills-cursor", ["cursor"]),
+    ("Grok Build CLI", GROK / "skills", ["grok"]),
+    ("Grok Build CLI (built-in)", GROK / "bundled" / "skills", ["grok"]),
     ("Gemini CLI", HOME / ".gemini" / "skills", ["gemini"]),
     ("OpenCode", HOME / ".config" / "opencode" / "skills", ["opencode"]),
     ("Shared folder ~/.agents", HOME / ".agents" / "skills", []),
@@ -46,6 +49,7 @@ PROJECT_SKILL_DIRS = [
     ("Claude Code · projects", ".claude/skills"),
     ("Shared folder .agents · projects", ".agents/skills"),
     ("Cursor · projects", ".cursor/skills"),
+    ("Grok Build CLI · projects", ".grok/skills"),
     ("Codex · projects", ".codex/skills"),
     ("Gemini CLI · projects", ".gemini/skills"),
     ("OpenCode · projects", ".opencode/skills"),
@@ -55,21 +59,33 @@ PROJECT_SKILL_DIRS = [
 
 # Agents whose docs say they also load the ones in ~/.claude/agents and a project's .claude/agents
 # (December 2026). Their docs say nothing about CLAUDE.md, commands, plugins or MCP servers.
-CLAUDE_AGENTS_READERS = ["Cursor"]
+# Cursor CLI only loads the ones of a project.
+CLAUDE_AGENTS_READERS = ["Cursor", "Cursor CLI", "Grok Build CLI"]
+
+# What Grok Build's app and Cursor's CLI both read: they share ~/.cursor and a project's .cursor.
+CURSOR_SKILLS = ["Cursor · projects", "Shared folder .agents · projects", "Claude Code · projects",
+                 "Codex · projects", "Cursor", "Cursor (built-in)", "Shared folder ~/.agents", "Claude Code",
+                 "Codex"]
 
 # The skill folders each agent reads, highest priority first, from each agent's docs (December 2026).
 # Several read other agents' folders too. "rule" is what happens when two of them hold a skill with the
 # same name: "first" uses the first one in this order and ignores the rest, "both" loads every copy,
-# "unknown" when the docs do not say. An agent counts only if its "home" folder exists.
+# "unknown" when the docs do not say. An agent counts only if its "home" folder exists and, when it shares that
+# folder with another one, its "tool" is installed.
 AGENT_SKILLS = [
     {"agent": "Claude Code", "home": CLAUDE, "rule": "first",
      "reads": ["Claude Code", "Claude Code · projects"]},
     {"agent": "Codex", "home": HOME / ".codex", "rule": "both",
      "reads": ["Shared folder .agents · projects", "Shared folder ~/.agents", "Codex"]},
-    {"agent": "Cursor", "home": HOME / ".cursor", "rule": "unknown",
-     "reads": ["Cursor · projects", "Shared folder .agents · projects", "Claude Code · projects",
-               "Codex · projects", "Cursor", "Cursor (built-in)", "Shared folder ~/.agents", "Claude Code",
-               "Codex"]},
+    {"agent": "Cursor", "home": HOME / ".cursor", "rule": "unknown", "reads": CURSOR_SKILLS},
+    # Its docs do not list its folders: they come from the code of version 2026.12.29.
+    {"agent": "Cursor CLI", "home": HOME / ".cursor", "tool": "cursor-agent", "rule": "unknown",
+     "reads": CURSOR_SKILLS + ["Grok Build CLI · projects", "Grok Build CLI"]},
+    # From the guide it installs in ~/.grok/docs, checked with `grok inspect` (version 2.0.31).
+    {"agent": "Grok Build CLI", "home": GROK, "tool": "grok", "rule": "first",
+     "reads": ["Grok Build CLI · projects", "Shared folder .agents · projects", "Claude Code · projects",
+               "Cursor · projects", "Grok Build CLI", "Shared folder ~/.agents", "Claude Code", "Cursor",
+               "Grok Build CLI (built-in)"]},
     {"agent": "Gemini CLI", "home": HOME / ".gemini", "rule": "first",
      "reads": ["Shared folder .agents · projects", "Gemini CLI · projects", "Shared folder ~/.agents", "Gemini CLI"]},
     {"agent": "OpenCode", "home": HOME / ".config" / "opencode", "rule": "first",
@@ -98,16 +114,17 @@ AGENT_HOOKS = [
 ]
 # Folders whose *.json files hold hooks (Grok Build CLI, December 2026).
 AGENT_HOOK_DIRS = [
-    ("Cursor", [HOME / ".grok" / "hooks"], [".grok/hooks"]),
+    ("Grok Build CLI", [GROK / "hooks"], [".grok/hooks"]),
 ]
 # Agents whose docs say they also run the hooks in Claude Code's settings, general and per project (December
 # 2026). Grok Build has a setting to turn it off, on by default.
-CLAUDE_HOOKS_READERS = ["Cursor"]
+CLAUDE_HOOKS_READERS = ["Cursor", "Cursor CLI", "Grok Build CLI"]
 
 # Agent definitions of the agents other than Claude Code: .md files in their own folders, from each agent's
 # docs (December 2026). OpenCode also reads subfolders and the "agents" key of its configuration files.
 AGENT_AGENTS = [
     ("Cursor", HOME / ".cursor" / "agents", ".cursor/agents"),
+    ("Grok Build CLI", GROK / "agents", ".grok/agents"),
     ("Gemini CLI", HOME / ".gemini" / "agents", ".gemini/agents"),
     ("OpenCode", HOME / ".config" / "opencode" / "agents", ".opencode/agents"),
 ]
@@ -141,10 +158,11 @@ if os.path.isdir(ANTIGRAVITY_HOME):
     AGENT_AGENTS.append(("Antigravity CLI", HOME / ".gemini" / "config" / "agents", ".agents/agents"))
 
 # Origin for skills that ship with an agent, so they are not shown as the user's own.
-BUILT_IN_ORIGIN = {"Cursor (built-in)": "Cursor", "Antigravity CLI (built-in)": "Antigravity CLI"}
+BUILT_IN_ORIGIN = {"Cursor (built-in)": "Cursor", "Grok Build CLI (built-in)": "Grok Build CLI",
+                   "Antigravity CLI (built-in)": "Antigravity CLI"}
 
 TOOLS = [
-    "claude", "gemini", "agy", "opencode", "codex", "cursor", "mobiai", "android",
+    "claude", "gemini", "agy", "opencode", "codex", "cursor", "cursor-agent", "grok", "mobiai", "android",
     "gh", "git", "tmux", "brew", "node", "npm", "python3", "go", "cargo",
     "java", "gradle", "adb", "emulator", "xcodebuild", "docker",
 ]
@@ -391,7 +409,9 @@ def declared_skills(manifest):
 def installed_agents():
     """Agents whose folder exists. Checked before running any `--version`: some tools create their folder
     on first run, which would make an agent look installed because of the scan itself."""
-    return {a["agent"] for a in AGENT_SKILLS if is_dir(a["home"])}
+    dirs = search_path()
+    return {a["agent"] for a in AGENT_SKILLS
+            if is_dir(a["home"]) and ("tool" not in a or tool_path(a["tool"], dirs))}
 
 
 def project_names(paths):
@@ -455,7 +475,8 @@ def find_duplicates(skills):
     out = []
     for name, places in sorted(groups.items()):
         places = unique_files(places, lambda p: p["path"])
-        if len(places) > 1:
+        # Two programs that ship the same skill are not copies to clean up.
+        if len(places) > 1 and any(p["where"] not in BUILT_IN_ORIGIN for p in places):
             out.append({"name": name, "count": len(places),
                         "identical": len({p["hash"] for p in places}) == 1, "places": places})
     return out
@@ -691,7 +712,7 @@ def scan_plugins(settings_enabled):
     data = as_dict(read_json(CLAUDE / "plugins" / "installed_plugins.json").get("plugins"))
     plugins, skills, agents, commands, hooks, mcps = [], [], [], [], [], []
     for key, entries in data.items():
-        for e in map(as_dict, as_list(entries)):
+        for i, e in enumerate(map(as_dict, as_list(entries))):
             path = Path(str(e.get("installPath", "")))
             enabled = settings_enabled.get(key)
             label = f"plugin: {key.split('@')[0]}"
@@ -706,6 +727,9 @@ def scan_plugins(settings_enabled):
             p_mcp = mcp_rows(read_json(path / ".mcp.json").get("mcpServers"), label)
             for lst, extra in ((p_skills, skills), (p_agents, agents), (p_cmds, commands),
                                (p_hooks, hooks), (p_mcp, mcps)):
+                if i == 0:  # Installed in two scopes it is still one plugin for the agents that borrow it.
+                    for row in lst:
+                        row["plugin"] = key
                 extra.extend(lst)
             plugins.append({
                 "name": key, "version": str(e.get("version", "")), "scope": str(e.get("scope", "")),
@@ -741,6 +765,43 @@ def search_path():
     return os.pathsep.join(dict.fromkeys(dirs))
 
 
+def in_grok_home(path):
+    return real_path(path).startswith(real_path(GROK) + os.sep)
+
+
+def tool_path(name, dirs):
+    """Where a tool is, or None. Cursor's CLI can switch itself to Grok Build's, and Grok's installer also creates
+    `agent` and `cursor-agent`: what counts is the program behind each name."""
+    path = shutil.which(name, path=dirs)
+    agent = shutil.which("agent", path=dirs) if name in ("cursor-agent", "grok") else None
+    if name == "grok":
+        # Another program can have the name, and then the switch leaves it alone and only takes `agent`.
+        found = [path, agent, shutil.which(str(GROK / "bin" / "grok"))]
+        return next((p for p in found if p and in_grok_home(p)), None)
+    if name == "cursor-agent" and path:
+        # After the switch, an old copy hands over to Grok while this record is there.
+        record = read_json(HOME / ".cursor" / "grok-switch.json")
+        switched = record.get("state") == "active" and agent and in_grok_home(agent)
+        return None if switched or in_grok_home(path) else path
+    if name == "cursor" and path and CURSOR_SHIM in read_start(path):
+        # That script runs the next `cursor` in the PATH, if there is one: the editor's.
+        found = [shutil.which(name, path=d) for d in dirs.split(os.pathsep)]
+        return next((p for p in found if p and CURSOR_SHIM not in read_start(p)), None)
+    return path
+
+
+# In the `cursor` script that Cursor's CLI installs, which only looks for the editor's.
+CURSOR_SHIM = b"excluding the current shim"
+
+
+def read_start(path):
+    try:
+        with open(path, "rb") as file:
+            return file.read(65536)
+    except OSError:
+        return b""
+
+
 # xcodebuild rejects the usual --version and prints its error-bundle message instead.
 TOOL_VERSION_FLAG = {"xcodebuild": "-version"}
 
@@ -769,7 +830,7 @@ def scan_tools():
     rows = []
     dirs = search_path()
     for t in TOOLS:
-        path = shutil.which(t, path=dirs)
+        path = tool_path(t, dirs)
         rows.append({"name": t, "installed": bool(path), "path": path or "",
                      "version": tool_version(path, dirs, t) if path else ""})
     apps = []
@@ -931,7 +992,7 @@ def collect():
         "claude_hooks_readers": CLAUDE_HOOKS_READERS,
         # Whose files of each kind are read, so that the app tells "none" from "not read".
         "covers": {kind: ["Claude Code"] + [agent for agent, _, _ in table] for kind, table in
-                   (("agents", AGENT_AGENTS), ("mcp", AGENT_MCP), ("hooks", AGENT_HOOKS))},
+                   (("agents", AGENT_AGENTS), ("mcp", AGENT_MCP), ("hooks", AGENT_HOOKS + AGENT_HOOK_DIRS))},
     }
 
 
@@ -959,23 +1020,30 @@ def ids(data):
 
 def read_places(projects, declared):
     """Everywhere the scanner looks: global skill folders, projects, their skill folders, the files of
-    AGENT_MCP and AGENT_HOOKS, the folders of AGENT_AGENTS and those a skills.json names, even empty or missing ones."""
+    AGENT_MCP and AGENT_HOOKS, the folders of AGENT_AGENTS and those a skills.json names, even empty or missing ones.
+    Also the names in TOOLS, so that one only a newer scanner looks for does not seem just installed."""
     return ({str(root) for _, root, _ in SKILL_HOSTS} | set(projects)
             | {str(Path(p) / folder) for p in projects for _, folder in PROJECT_SKILL_DIRS}
             | {str(f) for _, files, _ in AGENT_MCP + AGENT_HOOKS + AGENT_HOOK_DIRS for f in files}
             | {str(Path(p) / f) for p in projects for _, _, files in AGENT_MCP + AGENT_HOOKS + AGENT_HOOK_DIRS for f in files}
             | {str(folder) for _, folder, _ in AGENT_AGENTS}
             | {str(Path(p) / folder) for p in projects for _, _, folder in AGENT_AGENTS}
-            | set(declared))
+            | {f"tool: {t}" for t in TOOLS} | set(declared))
+
+
+# Tools added in the version that began saving their names in "sources": the rest were already looked for.
+FIRST_SAVED_TOOLS = {"cursor-agent", "grok"}
 
 
 def places_before(last, projects):
     """What the previous scan read. A last.json from before this was saved comes from a scanner that read
     the global folders and, inside PROJECT_ROOTS only, each project and its .claude/skills."""
+    tools = {f"tool: {t}" for t in TOOLS if t not in FIRST_SAVED_TOOLS}
     if "sources" in last:
-        return {str(f) for f in as_list(last.get("sources"))}
+        saved = {str(f) for f in as_list(last.get("sources"))}
+        return saved if any(f.startswith("tool: ") for f in saved) else saved | tools
     old = {p for p in projects if Path(p).parent in PROJECT_ROOTS}
-    return {str(root) for _, root, _ in SKILL_HOSTS} | old | {str(Path(p) / ".claude/skills") for p in old}
+    return {str(root) for _, root, _ in SKILL_HOSTS} | old | {str(Path(p) / ".claude/skills") for p in old} | tools
 
 
 def already_there(data, added, before):
@@ -987,7 +1055,7 @@ def already_there(data, added, before):
     for p in data["projects"]:
         projects.setdefault(p["name"], set()).add(p["path"])
     new = read_places({p["path"] for p in data["projects"]}, data["declared_folders"]) - before
-    folders = {}
+    folders = {f"Tool · {t}": {f"tool: {t}"} for t in TOOLS}
     for host, items in data["skills"].items():
         for s in items:
             folders.setdefault(f"Skill · {host} · {s['name']}", set()).add(str(Path(s["path"]).parent.parent))
