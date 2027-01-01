@@ -6,6 +6,7 @@ merging it publishes the release with that section as its notes.
 
 ## Unreleased
 
+- **OpenCLI shows up in your CLI tools** (#17): if you have the `opencli` command installed, you see its version with the other tools found on your Mac.
 - **Grok Build CLI and Cursor CLI have their own entries** (#16): each command appears apart from the Grok Build app, with its version and the skills, agents, MCP servers and hooks it loads. If Cursor CLI switches itself to Grok, its entry changes with it. The servers in `~/.grok/config.toml` are not read yet.
 - **See the hooks of Grok Build and Antigravity CLI too**: each agent has a card with its hooks, global and per project, and says when Grok Build also runs the ones in Claude Code's settings.
 - **Antigravity CLI now shows the skills from your `skills.json`** (#14): the folders it names, global or in a project, appear under "Also reads" and count towards its tokens.

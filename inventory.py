@@ -162,7 +162,7 @@ BUILT_IN_ORIGIN = {"Cursor (built-in)": "Cursor", "Grok Build CLI (built-in)": "
                    "Antigravity CLI (built-in)": "Antigravity CLI"}
 
 TOOLS = [
-    "claude", "gemini", "agy", "opencode", "codex", "cursor", "cursor-agent", "grok", "mobiai", "android",
+    "claude", "gemini", "agy", "opencode", "opencli", "codex", "cursor", "cursor-agent", "grok", "mobiai", "android",
     "gh", "git", "tmux", "brew", "node", "npm", "python3", "go", "cargo",
     "java", "gradle", "adb", "emulator", "xcodebuild", "docker",
 ]
