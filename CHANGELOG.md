@@ -6,6 +6,7 @@ merging it publishes the release with that section as its notes.
 
 ## Unreleased
 
+- **Each agent's screens now wear its colours** (#18): open an agent and its logo and colours show softly behind its cards and lists. With Reduce transparency turned on in macOS, the background stays plain.
 - **Grok Build CLI and Cursor CLI have their own entries** (#16): each command appears apart from the Grok Build app, with its version and the skills, agents, MCP servers and hooks it loads. If Cursor CLI switches itself to Grok, its entry changes with it. The servers in `~/.grok/config.toml` are not read yet.
 - **See the hooks of Grok Build and Antigravity CLI too**: each agent has a card with its hooks, global and per project, and says when Grok Build also runs the ones in Claude Code's settings.
 - **Antigravity CLI now shows the skills from your `skills.json`** (#14): the folders it names, global or in a project, appear under "Also reads" and count towards its tokens.

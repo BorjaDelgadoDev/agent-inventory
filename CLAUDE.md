@@ -25,6 +25,9 @@ Two pieces that only talk through JSON files:
     this is the release or the dev copy.
   - `Theme.swift`: shared colours and components, including `HostTile`. `Host` (in `Model.swift`) groups skill folders
     by agent.
+  - `AgentBackdrop.swift`: the ground of an agent's screens, with its colours and its logo. `ContentView` puts it behind
+    every route with a host; `cardFill` and the other values in `Theme.swift` make the cards on it translucent, or
+    opaque if the user reduces transparency.
   - `Logos.swift`: what `HostTile` shows for an agent, `AgentIcons` and the SVG path reader.
 - `scripts/build-app.sh`: compiles, assembles the app in `build/`, copies `inventory.py` into it, generates
   `AppIcon.icns` (compiling `scripts/make-icon.swift` with `AppIcon.swift`, `Theme.swift` and `Logos.swift`) and
@@ -191,7 +194,8 @@ the app with `AGENT_INVENTORY_SCRIPT` pointing to the one in the repo, as `run-d
   as a vector and its initials. Most vector logos are in `AgentIcons.markData` (LobeHub Icons, MIT). The two that keep
   their own colours live apart: Antigravity in `AgentIcons.antigravity` (blurred patches of colour) and Gemini CLI
   in `GeminiCLITile` (a gradient). The logos belong to their owners. Claude Code uses the Claude app's icon. A new
-  agent needs its logo added to `markData`, from the owner's own kit if LobeHub lacks it.
+  agent needs its logo added to `markData`, from the owner's own kit if LobeHub lacks it, and its
+  two colours to `AgentBackdrop.colors(for:)`: keep them dark enough for `Theme.secondary` to reach 4.5:1 on top.
 - Building needs Xcode: with the macOS 27 SDK, `@State` is a macro and its plugin (`libSwiftUIMacros`) only ships with
   Xcode, so the command line tools alone fail. `install.sh` checks it. Homebrew can't build it from source either: the
   plugin fails inside its sandbox, so the cask downloads the release's zip.

@@ -29,9 +29,19 @@ enum Route: Equatable {
     case skills(String)
     /// A list opened from a host's detail, or from the overview when there is no host.
     case items(ItemKind, host: String? = nil)
+
+    /// The agent the screen belongs to, if any.
+    var host: String? {
+        switch self {
+        case .tab: return nil
+        case .host(let name), .skills(let name): return name
+        case .items(_, let host): return host
+        }
+    }
 }
 
 struct ContentView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var store: Store
     @State private var route: Route
     @AppStorage(AppLanguage.storageKey) private var language: AppLanguage = .system
@@ -55,11 +65,16 @@ struct ContentView: View {
         }
         .padding(EdgeInsets(top: 16, leading: 14, bottom: 10, trailing: 14))
         .frame(width: Theme.panelWidth, height: Theme.panelHeight, alignment: .top)
-        .background(Theme.background)
+        .background(AgentBackdrop(name: backdrop)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.3), value: backdrop))
         .foregroundStyle(Theme.text)
+        .environment(\.onBackdrop, backdrop != nil)
         .environment(\.colorScheme, .dark)
         .environment(\.tr, tr)
     }
+
+    /// Whose colours go behind the screen.
+    private var backdrop: String? { store.inventory == nil ? nil : route.host }
 
     @ViewBuilder
     private func screen(for inventory: Inventory) -> some View {
