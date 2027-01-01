@@ -8,6 +8,8 @@ struct Inventory: Decodable {
         let origin: String
         let tokens: Int
         let path: String?
+        /// The plugin it comes from, "name@marketplace"; nil for others and for a second copy of the same plugin.
+        let plugin: String?
     }
     struct Agent: Decodable {
         let name: String
@@ -17,6 +19,7 @@ struct Inventory: Decodable {
         let desc: String?
         /// Whose folder it is in; nil for Claude Code's.
         let agent: String?
+        let plugin: String?
 
         /// Agents of a project only load inside it.
         var isFromProject: Bool { source.hasPrefix("project: ") }
@@ -95,6 +98,7 @@ struct Inventory: Decodable {
         /// Empty for a hook of every session.
         let project: String?
         let enabled: Bool?
+        let plugin: String?
 
         var isFromProject: Bool { source?.hasPrefix("project: ") == true }
     }
@@ -110,9 +114,10 @@ struct Inventory: Decodable {
         /// Empty for a server of every session.
         let project: String?
         let enabled: Bool?
+        let plugin: String?
 
         enum CodingKeys: String, CodingKey {
-            case name, type, target, source, agent, file, project, enabled
+            case name, type, target, source, agent, file, project, enabled, plugin
             case envVars = "env_vars"
         }
     }
@@ -166,6 +171,10 @@ struct Host: Identifiable {
     let projectSkills: [Inventory.Skill]
     let builtInCount: Int
     let version: String?
+    /// Its skills are also those of another host, because both use the same folder.
+    var sharesFolder = false
+    /// Its folder is there but no program of its own is installed: another agent uses the files.
+    var isLeftover = false
 
     var id: String { name }
     var tokens: Int { skills.reduce(0) { $0 + $1.tokens } }
@@ -196,6 +205,18 @@ struct BorrowedSkills: Identifiable {
         return inProjects ? folder.split(separator: "/").suffix(2).joined(separator: "/")
             : (folder as NSString).abbreviatingWithTildeInPath
     }
+}
+
+/// What an agent loads from one of Claude Code's plugins.
+struct BorrowedPlugin: Identifiable {
+    /// "name@marketplace".
+    let id: String
+    let skills: [Inventory.Skill]
+    let agents: [Inventory.Agent]
+    let hooks: [Inventory.Hook]
+    let mcp: [Inventory.Mcp]
+
+    var name: String { id.components(separatedBy: "@")[0] }
 }
 
 extension Inventory.Clash.Copy {
@@ -230,12 +251,18 @@ extension Inventory {
     /// The skills a skills.json names, wherever they are. The project ones add " · projects".
     static let antigravityDeclared = "Antigravity CLI (declared)"
 
+    /// Cursor's command, `cursor-agent`. It has no files of its own: it reads the ones the scanner files under
+    /// `Cursor`, the same as Grok Build's app.
+    static let cursorCLI = "Cursor CLI"
+    /// The `grok` command, which replaces Cursor's. The app called Grok Build is another host, filed as `Cursor`.
+    static let grokCLI = "Grok Build CLI"
+
     static func isDeclared(_ key: String) -> Bool { key.hasPrefix(antigravityDeclared) }
 
     /// The CLI from `TOOLS` that gives each host's version.
     private static let hostTools = [
         "Claude Code": "claude", "Cursor": "cursor", "Gemini CLI": "gemini",
-        "OpenCode": "opencode", "Codex": "codex", "Antigravity CLI": "agy",
+        "OpenCode": "opencode", "Codex": "codex", "Antigravity CLI": "agy", "Grok Build CLI": "grok",
     ]
 
     /// The host that ships a folder of skills: "Cursor (built-in)" is Cursor's. Nil for other folders.
@@ -279,6 +306,24 @@ extension Inventory {
         return host == "Cursor" && app(of: host)?.name == "Grok Build" ? "Grok Build" : host
     }
 
+    /// Whether a host reads the files the scanner lists under `agent` (nil for Claude Code's).
+    private func owns(_ host: String, _ agent: String?) -> Bool {
+        host == Self.cursorCLI ? agent == "Cursor" : displayName(of: agent ?? "Claude Code") == host
+    }
+
+    private func isInstalled(_ tool: String) -> Bool { tools.contains { $0.name == tool && $0.installed } }
+
+    /// Without the app or the editor's command, ~/.cursor is only used by one of the CLIs. And ~/.grok can be there
+    /// without its CLI: Grok Build's app writes in it.
+    private func isLeftover(_ host: String) -> Bool {
+        switch host {
+        case "Cursor": return app(of: host) == nil && !isInstalled("cursor")
+            && (isInstalled("cursor-agent") || isInstalled("grok"))
+        case Self.grokCLI: return !isInstalled("grok")
+        default: return false
+        }
+    }
+
     /// Hosts with skills, an installed CLI or a desktop app, Claude Code first, then by size.
     var hosts: [Host] {
         var own: [String: [Skill]] = [:]
@@ -296,16 +341,27 @@ extension Inventory {
             }
         }
         let names = Set(own.keys).union(builtIn.keys).union(project.keys)
-        let result: [Host] = names.compactMap { name in
+        var result: [Host] = names.compactMap { name in
             let app = app(of: name)
             let version = Self.hostTools[name].flatMap(version(of:)) ?? app?.version.flatMap { $0.isEmpty ? nil : $0 }
             let host = Host(name: displayName(of: name),
                             skills: (own[name] ?? []) + (builtIn[name] ?? []),
                             projectSkills: project[name] ?? [],
                             builtInCount: builtIn[name]?.count ?? 0,
-                            version: version)
+                            version: version, isLeftover: isLeftover(name))
             // The scanner only lists Antigravity's folders where it has been run.
-            return host.allSkills.isEmpty && version == nil && app == nil && name != Self.antigravity ? nil : host
+            let isThere = name == Self.antigravity || (name == Self.grokCLI && !host.isLeftover)
+            return host.allSkills.isEmpty && version == nil && app == nil && !isThere ? nil : host
+        }
+        if isInstalled("cursor-agent") {
+            // The build at the end of its version is left out.
+            let number = version(of: "cursor-agent")?.split(separator: "-").first.map(String.init)
+            // With nothing else of Cursor's installed, it takes the place of that host.
+            let isAlone = isLeftover("Cursor")
+            if isAlone { result.removeAll { $0.name == "Cursor" } }
+            result.append(Host(name: Self.cursorCLI, skills: (own["Cursor"] ?? []) + (builtIn["Cursor"] ?? []),
+                               projectSkills: project["Cursor"] ?? [], builtInCount: builtIn["Cursor"]?.count ?? 0,
+                               version: number, sharesFolder: !isAlone))
         }
         return result.sorted {
             if $0.isClaudeCode != $1.isClaudeCode { return $0.isClaudeCode }
@@ -363,63 +419,103 @@ extension Inventory {
         return Self.projectHost(key) ?? key
     }
 
-    /// Claude Code's agents that a host loads too. Not the ones of plugins: no docs say others read those.
+    /// The agents of Claude Code and of Grok Build's CLI that a host loads too. Not the ones of plugins: no docs say
+    /// others read those.
     func borrowedAgents(of host: Host) -> [Agent] {
         guard (claudeAgentsReaders ?? []).contains(where: { displayName(of: $0) == host.name }) else { return [] }
-        return agents.filter { $0.agent == nil && ($0.source == "user" || $0.isFromProject) }
+        // Cursor CLI does not load agents from the home folder.
+        let isCursorCLI = host.name == Self.cursorCLI
+        return agents.filter {
+            $0.agent == nil ? $0.isFromProject || ($0.source == "user" && !isCursorCLI)
+                : $0.agent == Self.grokCLI && host.name != Self.grokCLI && ($0.isFromProject || !isCursorCLI)
+        }
     }
 
-    /// Claude Code's hooks that a host runs too. Not the ones of plugins or of ~/.claude/settings.local.json: the
-    /// docs only name the other settings files.
+    /// Claude Code's hooks that a host runs too, without the ones of plugins. Only Grok Build's CLI is known to read
+    /// ~/.claude/settings.local.json. It does not run the entries of .cursor/hooks.json unless a setting is turned on.
     func borrowedHooks(of host: Host) -> [Hook] {
         guard (claudeHooksReaders ?? []).contains(where: { displayName(of: $0) == host.name }) else { return [] }
-        return hooks.filter { $0.agent == nil && ($0.source == "settings.json" || $0.isFromProject) }
+        return hooks.filter {
+            $0.agent == nil && ($0.source == "settings.json" || $0.isFromProject
+                || ($0.source == "settings.local.json" && host.name == Self.grokCLI))
+        }
+    }
+
+    /// Claude Code's plugins that Grok Build's CLI loads too: the ones turned on in Claude Code.
+    func borrowedPlugins(of host: Host) -> [BorrowedPlugin] {
+        guard host.name == Self.grokCLI else { return [] }
+        return Set(plugins.filter { $0.enabled == "yes" }.map(\.name)).sorted().map { key in
+            BorrowedPlugin(id: key, skills: (skills["Claude Code"] ?? []).filter { $0.plugin == key },
+                           agents: agents.filter { $0.plugin == key }, hooks: hooks.filter { $0.plugin == key },
+                           mcp: mcp.filter { $0.plugin == key })
+        }
+    }
+
+    /// The servers of Claude Code and Cursor that Grok Build's CLI loads too. Its own are in a TOML file, which the
+    /// scanner does not read.
+    func borrowedMcp(of host: Host) -> [Mcp] {
+        guard host.name == Self.grokCLI else { return [] }
+        return mcp.filter {
+            $0.agent == "Cursor" || (($0.agent ?? "Claude Code") == "Claude Code"
+                && ($0.source == "~/.claude.json" || $0.source?.hasPrefix("project: ") == true))
+        }
     }
 
     /// The hooks in one host's own files.
-    func hooks(of host: String) -> [Hook] { hooks.filter { displayName(of: $0.agent ?? "Claude Code") == host } }
+    func hooks(of host: String) -> [Hook] { hooks.filter { owns(host, $0.agent) } }
 
-    /// The agents defined in one host's own folders.
+    /// The agents defined in one host's own folders. Cursor CLI only loads the ones of a project.
     func agents(of host: String) -> [Agent] {
-        agents.filter { displayName(of: $0.agent ?? "Claude Code") == host }
+        agents.filter { owns(host, $0.agent) && (host != Self.cursorCLI || $0.isFromProject) }
     }
 
     /// Tokens of the skills a host has in every session, its own and those of the other folders it reads.
     func sessionTokens(of host: Host) -> Int {
-        borrowedSkills(of: host).filter { !$0.inProjects }.flatMap(\.skills).reduce(host.tokens) { $0 + $1.tokens }
+        (borrowedSkills(of: host).filter { !$0.inProjects }.flatMap(\.skills) + borrowedPlugins(of: host).flatMap(\.skills))
+            .reduce(host.tokens) { $0 + $1.tokens }
     }
 
     /// The servers one host loads, by the name the panel gives it.
-    func mcp(of host: String) -> [Mcp] { mcp.filter { displayName(of: $0.agent ?? "Claude Code") == host } }
+    func mcp(of host: String) -> [Mcp] { mcp.filter { owns(host, $0.agent) } }
 
     /// The counts below include what a host reads from other agents' folders. Nil for a kind the scanner does
     /// not read for that host: it may have some.
     func skillCount(of host: Host) -> ItemCount {
         let borrowed = borrowedSkills(of: host)
-        return ItemCount(general: borrowed.filter { !$0.inProjects }.reduce(host.skills.count) { $0 + $1.skills.count },
+        let own = host.skills.count + borrowedPlugins(of: host).flatMap(\.skills).count
+        return ItemCount(general: borrowed.filter { !$0.inProjects }.reduce(own) { $0 + $1.skills.count },
                          inProjects: borrowed.filter(\.inProjects).reduce(host.projectSkills.count) { $0 + $1.skills.count })
     }
 
     func agentCount(of host: Host) -> ItemCount? {
-        count(agents(of: host.name) + borrowedAgents(of: host), "agents", host, inProject: \.isFromProject)
+        count(agents(of: host.name) + borrowedAgents(of: host) + borrowedPlugins(of: host).flatMap(\.agents), "agents", host, inProject: \.isFromProject)
     }
 
     func mcpCount(of host: Host) -> ItemCount? {
-        count(mcp(of: host.name), "mcp", host) { !($0.project ?? "").isEmpty }
+        let all = mcp(of: host.name) + borrowedMcp(of: host) + borrowedPlugins(of: host).flatMap(\.mcp)
+        // Grok Build's CLI only has the ones it borrows: the card says what is missing. It loads each name once per
+        // session, whatever the file or plugin, so a project's copy of a general server adds nothing.
+        guard host.name != Self.grokCLI else {
+            let general = Set(all.filter { ($0.project ?? "").isEmpty }.map(\.name))
+            let inProjects = Dictionary(grouping: all.filter { !($0.project ?? "").isEmpty }) { $0.project ?? "" }
+                .values.reduce(0) { $0 + Set($1.map(\.name)).subtracting(general).count }
+            return ItemCount(general: general.count, inProjects: inProjects)
+        }
+        return count(all, "mcp", host) { !($0.project ?? "").isEmpty }
     }
 
     func hookCount(of host: Host) -> ItemCount? {
-        count(hooks(of: host.name) + borrowedHooks(of: host), "hooks", host, inProject: \.isFromProject)
+        count(hooks(of: host.name) + borrowedHooks(of: host) + borrowedPlugins(of: host).flatMap(\.hooks), "hooks", host, inProject: \.isFromProject)
     }
 
     private func count<T>(_ all: [T], _ kind: String, _ host: Host, inProject: (T) -> Bool) -> ItemCount? {
-        if let covers, !(covers[kind] ?? []).contains(where: { displayName(of: $0) == host.name }) { return nil }
+        if let covers, !(covers[kind] ?? []).contains(where: { owns(host.name, $0) }) { return nil }
         let inProjects = all.filter(inProject).count
         return ItemCount(general: all.count - inProjects, inProjects: inProjects)
     }
 
-    /// What the overview lists as installed: every host but the shared folder.
-    var agentHosts: [Host] { hosts.filter { !$0.isSharedFolder } }
+    /// What the overview lists as installed: every host but the shared folder and those without a program.
+    var agentHosts: [Host] { hosts.filter { !$0.isSharedFolder && !$0.isLeftover } }
 
     var installedToolCount: Int { tools.filter(\.installed).count }
 

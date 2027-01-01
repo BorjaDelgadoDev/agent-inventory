@@ -154,8 +154,9 @@ struct HostTile: View {
         switch name {
         case "Claude Code": return ("CC", Color(hex: 0xD97757), Color(hex: 0x1A1208))
         case "Codex": return ("Cx", Color(hex: 0xE8EAF0), dark)
-        case "Cursor": return ("Cu", Color(hex: 0x3B5BDB), .white)
+        case "Cursor", "Cursor CLI": return ("Cu", Color(hex: 0x3B5BDB), .white)
         case "Grok Build": return ("GB", Color(hex: 0x3B5BDB), .white)
+        case "Grok Build CLI": return ("GB", Color(hex: 0x1E2029), .white)
         case "Antigravity CLI": return ("AG", Color(hex: 0x1E2029), .white)
         case "Gemini CLI": return ("Ge", Color(hex: 0x1F6FD6), .white)
         case "OpenCode": return ("OC", Color(hex: 0x7048D6), .white)

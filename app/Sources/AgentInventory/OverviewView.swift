@@ -240,7 +240,8 @@ struct SearchResults: View {
 
     var body: some View {
         let agentFiles = Set(inventory.agentHosts.flatMap(\.allSkills).filter { matches($0.name) }.map(\.realPath))
-        let skills = inventory.hosts.flatMap { host in
+        // Hosts that share a folder have the same skills: they are listed once.
+        let skills = inventory.hosts.filter { !$0.sharesFolder }.flatMap { host in
             host.allSkills.filter { matches($0.name) }
                 // Projects often link .claude/skills and .agents/skills: the same file is listed once.
                 .filter { !host.isSharedFolder || !agentFiles.contains($0.realPath) }

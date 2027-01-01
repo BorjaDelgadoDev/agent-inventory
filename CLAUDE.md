@@ -120,8 +120,8 @@ the app with `AGENT_INVENTORY_SCRIPT` pointing to the one in the repo, as `run-d
 - The format of the ids from `ids()` (`Skill · host · name`, etc.) is what gets compared between scans. Changing it
   makes the next scan report everything as removed and added, unless saved ids are converted when they are read, as
   `english_id()` does with the Spanish words of the first versions.
-- `last.json` also keeps `sources`: the skill folders, the `AGENT_MCP` and `AGENT_HOOKS` files, the `AGENT_AGENTS` folders and the projects
-  the scanner has read, even if empty. What shows up in one that is not there (skills, agents, hooks and MCP servers of a
+- `last.json` also keeps `sources`: the skill folders, the `AGENT_MCP` and `AGENT_HOOKS` files, the `AGENT_AGENTS` folders, the projects
+  the scanner has read, even if empty, and the names in `TOOLS`. What shows up in one that is not there (skills, agents, hooks and MCP servers of a
   project just opened, for example) goes to `found` in `changes.json`, not to `added`, and does not notify. The skills
   of a new plugin do go to `added`.
 
@@ -140,8 +140,8 @@ the app with `AGENT_INVENTORY_SCRIPT` pointing to the one in the repo, as `run-d
   (December 2026); Cursor's are now Grok Build's, with the same files. OpenCode 2 keeps them in `mcp.servers` but still
   loads the ones right under `mcp` (checked with `opencode debug config`): both places are read. Codex's (TOML) are not
   read.
-- `AGENT_HOOKS` and `AGENT_HOOK_DIRS` say which files and folders hold the hooks of Grok Build (`Cursor`, including
-  `~/.grok/hooks/*.json` and `<project>/.grok/hooks/*.json`) and Antigravity, from their docs (December 2026).
+- `AGENT_HOOKS` and `AGENT_HOOK_DIRS` say which files and folders hold the hooks of Grok Build (`Cursor`), its CLI
+  (`~/.grok/hooks/*.json` and `<project>/.grok/hooks/*.json`) and Antigravity, from their docs (December 2026).
   Claude Code's rows carry no `agent` key. The Grok Build app also runs the ones in Claude Code's settings unless the
   user turns off third-party imports (`CLAUDE_HOOKS_READERS`); the app shows them in "Also reads", since the scanner
   does not read that setting.
@@ -167,6 +167,23 @@ the app with `AGENT_INVENTORY_SCRIPT` pointing to the one in the repo, as `run-d
     worktrees or the home folder, which would count skills twice).
 - Grok Build keeps its skills in `~/.cursor`, the same folder as Cursor. The scanner files them under `Cursor` so the ids
   do not change; `displayName(of:)` in `Model.swift` decides the name shown in Overview from the installed app.
+- Cursor CLI (`cursor-agent`) shares `~/.cursor` with Grok Build, so the scanner adds no rows for it: the app builds its
+  host from the ones filed under `Cursor` (`Inventory.cursorCLI`). Unlike the app, it loads no agents from the home
+  folder (Grok Build's docs, which call it the legacy CLI). Those docs do not list the rest: it was checked with
+  version 2026.12.29: `cursor-agent acp` announces the skills it loads. It skips Claude Code's hooks without a `matcher`,
+  which the count includes.
+- Grok Build CLI (`grok`) is another product than the Grok Build app: its files are in `~/.grok`, and its rows are filed
+  under its own name. What it reads comes from the guide it installs in `~/.grok/docs/user-guide` and was checked with
+  `grok inspect --json` (version 2.0.31), which lists what it loads in a folder and is the way to review it. It loads
+  the plugins turned on in Claude Code (`borrowedPlugins(of:)`, by the `plugin` key of their rows) and `~/.claude/settings.local.json`, but not
+  `.codex/skills`, nor `.cursor/hooks.json` unless `cursor_hook_entries` is on. Its MCP servers are in `config.toml`, not
+  read (Python 3.9 has no TOML parser): the card says so. It loads a server name once per session, whatever the file or
+  plugin (case matters), and `mcpCount(of:)` counts it so; "Also reads" shows what each file holds. `GROK_HOME` is not
+  followed.
+- Cursor CLI switches itself to Grok Build CLI in the background, and Grok's installer also creates `agent` and
+  `cursor-agent`. `tool_path()` looks at where each command leads, and at `~/.cursor/grok-switch.json`, to say which one
+  is installed. A folder whose program is not installed is a leftover (`Host.isLeftover`): Search shows its skills, the
+  overview does not list it.
 - OpenCode and Grok Build may be installed only as an app, with no command in `PATH`: they are detected through `APPS` and
   their version comes from `Info.plist`.
 - `HostTile` picks, in this order: the icon of the agent's desktop app if it is installed (`AgentIcons.appNames`, read

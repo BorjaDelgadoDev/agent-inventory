@@ -265,12 +265,13 @@ struct DuplicateCard: View {
             return Self.folderHosts.first { folder.hasPrefix($0.key) }?.value ?? "Claude Code"
         }
         if place.hasPrefix("Cursor") { return "Cursor" }
+        if place.hasPrefix(Inventory.grokCLI) { return Inventory.grokCLI }
         if place.hasPrefix(Inventory.antigravity) { return Inventory.antigravity }
         return place.components(separatedBy: " · ").first ?? place
     }
 
     private static let folderHosts = [
-        ".claude": "Claude Code", ".agents": "Shared folder ~/.agents", ".cursor": "Cursor", ".codex": "Codex",
+        ".claude": "Claude Code", ".agents": "Shared folder ~/.agents", ".cursor": "Cursor", ".grok": Inventory.grokCLI, ".codex": "Codex",
         ".gemini": "Gemini CLI", ".opencode": "OpenCode", ".github": "GitHub Copilot", ".junie": "Junie",
     ]
 
@@ -530,6 +531,7 @@ extension Inventory {
                 // "~/.claude.json · folder": a server set for one project only.
                 if place.isEmpty, parts.count > 1 { place = tr("in ", "en ") + parts[1] }
             } else { owner = tr.value(rest) }
+        case "Agent" where rest.contains(".grok"), "Hook" where rest.contains(".grok/"): owner = Self.grokCLI
         case "Agent" where rest.contains(".cursor"): owner = displayName(of: "Cursor")
         case "Agent" where rest.contains(".gemini/config") || rest.contains(".agents"): owner = Self.antigravity
         case "Agent" where rest.contains(".gemini"): owner = "Gemini CLI"

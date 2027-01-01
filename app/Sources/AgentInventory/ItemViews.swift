@@ -108,7 +108,7 @@ extension Inventory {
                             trailing: h.type ?? "",
                             // "*" is every tool, the same as no matcher.
                             detail: h.matcher == "*" ? "" : h.matcher ?? "",
-                            place: h.file.map { place(agent: h.agent, file: $0, project: project, tr) })
+                            place: h.file.map { place(host ?? displayName(of: h.agent ?? "Claude Code"), file: $0, project: project, tr) })
             }
         case .mcp:
             rows = (host.map(mcp(of:)) ?? mcp).map { m in
@@ -116,7 +116,8 @@ extension Inventory {
                 let project = m.project.flatMap { $0.isEmpty ? nil : $0 }
                 return Item(id: "\(m.source ?? "")|\(m.name)", name: m.name,
                             tag: off ?? project ?? "general",
-                            trailing: m.type ?? "", detail: m.summary, place: place(agent: m.agent, file: m.file ?? "", project: project, tr))
+                            trailing: m.type ?? "", detail: m.summary,
+                            place: place(host ?? displayName(of: m.agent ?? "Claude Code"), file: m.file ?? "", project: project, tr))
             }
         case .tools:
             rows = tools.filter(\.installed).map { t in
@@ -136,14 +137,13 @@ extension Inventory {
 }
 
 extension Inventory {
-    private func place(agent: String?, file path: String, project: String?, _ tr: Tr) -> ItemPlace {
-        let agent = displayName(of: agent ?? "Claude Code")
+    private func place(_ host: String, file path: String, project: String?, _ tr: Tr) -> ItemPlace {
         var file = (path as NSString).abbreviatingWithTildeInPath
         // Inside the project's folder only what follows it matters; ~/.claude.json also holds project servers.
         if let project, let range = path.range(of: "/\(project)/", options: .backwards) {
             file = String(path[range.upperBound...])
         }
-        return ItemPlace(title: "\(agent) · \(project ?? "General")",
+        return ItemPlace(title: "\(host) · \(project ?? "General")",
                          scope: project == nil ? tr("In every session", "En todas las sesiones")
                              : tr("Only inside this project", "Solo dentro de este proyecto"),
                          file: file, path: path, isProject: project != nil)

@@ -29,7 +29,9 @@ body:
       multiple: true
       options:
         - Claude Code
-        - Grok Build / Cursor
+        - Grok Build / Cursor (app)
+        - Grok Build CLI
+        - Cursor CLI
         - Gemini CLI
         - Antigravity CLI
         - OpenCode

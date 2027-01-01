@@ -5,9 +5,9 @@ import SwiftUI
 /// logo as a vector, or its initials (see `HostTile`).
 enum AgentIcons {
     /// The desktop app that carries each host's name. Claude Code has no app of its own: it uses the Claude one.
-    /// Cursor is now Grok Build, so its host looks for that app first.
+    /// Cursor is now Grok Build: the panel calls the host by the app that is installed, and Cursor if both are.
     private static let appNames: [String: [String]] = [
-        "Claude Code": ["Claude"], "Cursor": ["Grok Build", "Cursor"], "Grok Build": ["Grok Build"],
+        "Claude Code": ["Claude"], "Cursor": ["Cursor", "Grok Build"], "Grok Build": ["Grok Build"],
         "OpenCode": ["OpenCode"],
     ]
 
@@ -42,7 +42,10 @@ enum AgentIcons {
 
     private static let marks: [String: Path] = markData.mapValues(SVGPath.parse)
 
-    static func mark(for host: String) -> Path? { marks[host] }
+    /// Command line tools with the logo of the product they belong to.
+    private static let cliMarks = ["Cursor CLI": "Cursor", "Grok Build CLI": "Grok Build"]
+
+    static func mark(for host: String) -> Path? { marks[cliMarks[host] ?? host] }
 
     /// A logo that keeps its own colours: patches of blurred colour cut to a shape, as in its SVG.
     struct ColorMark {
