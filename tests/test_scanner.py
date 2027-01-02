@@ -761,6 +761,19 @@ class SkillBudgetTest(unittest.TestCase):
             with self.subTest(bad=bad):
                 self.assertEqual((200000, 2000), self.budget({"skillListingBudgetFraction": bad}))
 
+class ToolDetectionTest(unittest.TestCase):
+    def test_opencli_is_detected_with_its_version(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / ".local" / "bin" / "opencli"
+            binary.parent.mkdir(parents=True)
+            binary.write_text("#!/bin/sh\necho 'opencli 2.2.0'\n", encoding="utf-8")
+            binary.chmod(0o755)
+            scan(tmp, Path(tmp) / "out")
+            tools = json.loads((Path(tmp) / "out" / "inventory.json").read_text(encoding="utf-8"))["tools"]
+            self.assertIn({"name": "opencli", "installed": True, "path": str(binary), "version": "opencli 2.2.0"},
+                          tools)
+
+
 class AppVersionTest(unittest.TestCase):
     """Called directly: a scan would find the apps really installed in /Applications first."""
 
