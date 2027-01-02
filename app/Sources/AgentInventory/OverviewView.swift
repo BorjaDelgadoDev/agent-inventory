@@ -188,6 +188,8 @@ struct CountButton: View {
 /// Text field with a magnifier, focused with ⌘F.
 struct SearchField: View {
     @Environment(\.tr) private var tr
+    @Environment(\.cardFill) private var fill
+    @Environment(\.cardStroke) private var stroke
     @Binding var text: String
     let prompt: String
     var focus: FocusState<Bool>.Binding
@@ -216,8 +218,8 @@ struct SearchField: View {
         }
         .padding(.horizontal, 12)
         .frame(height: 36)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.cardBorder))
+        .background(fill, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(stroke))
         .background(
             Button("") { focus.wrappedValue = true }
                 .keyboardShortcut("f", modifiers: .command)

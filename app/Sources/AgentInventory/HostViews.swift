@@ -407,6 +407,9 @@ struct SkillGroup: Identifiable {
 /// A number next to its title, in a band of its own, and what it is made of below.
 struct StatTile: View {
     @Environment(\.tr) private var tr
+    @Environment(\.cardFill) private var fill
+    @Environment(\.bandFill) private var band
+    @Environment(\.cardStroke) private var stroke
     let title: String
     let value: String
     var color: Color = Theme.text
@@ -425,15 +428,15 @@ struct StatTile: View {
                 Text(value).font(.system(size: 14, weight: .medium)).monospacedDigit().foregroundStyle(color)
             }
             .padding(.horizontal, 10).padding(.vertical, 7)
-            .background(Theme.hover)
+            .background(band)
             .help(valueHelp)
             details.padding(.horizontal, 10).padding(.vertical, 8)
         }
         .lineLimit(1).minimumScaleFactor(0.85)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Theme.card)
+        .background(fill)
         .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.cardBorder))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(stroke))
         .accessibilityElement(children: .combine)
     }
 

@@ -45,8 +45,30 @@ extension Color {
     }
 }
 
+private struct OnBackdropKey: EnvironmentKey { static let defaultValue = false }
+
+extension EnvironmentValues {
+    /// Whether the screen has an agent's colours and logo behind (`AgentBackdrop`).
+    var onBackdrop: Bool {
+        get { self[OnBackdropKey.self] }
+        set { self[OnBackdropKey.self] = newValue }
+    }
+
+    private var isTranslucent: Bool { onBackdrop && !accessibilityReduceTransparency }
+
+    /// The ground of a card: it lets part of the backdrop through, if there is one.
+    var cardFill: Color { isTranslucent ? Theme.card.opacity(0.55) : Theme.card }
+    /// The band at the top of a tile, drawn over its card.
+    var bandFill: Color { isTranslucent ? Theme.hover.opacity(0.55) : Theme.hover }
+    /// Section titles: the usual grey would be too faint over the logo.
+    var labelInk: Color { isTranslucent ? Theme.secondary : Theme.label }
+    var cardStroke: Color { isTranslucent ? .white.opacity(0.09) : Theme.cardBorder }
+}
+
 /// A rounded section on the panel's ground.
 struct Card<Content: View>: View {
+    @Environment(\.cardFill) private var fill
+    @Environment(\.cardStroke) private var stroke
     var padding = EdgeInsets(top: 12, leading: 8, bottom: 8, trailing: 8)
     @ViewBuilder let content: Content
 
@@ -54,13 +76,14 @@ struct Card<Content: View>: View {
         VStack(alignment: .leading, spacing: 0) { content }
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.cardBorder))
+            .background(fill, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(stroke))
     }
 }
 
 /// Small caps title at the top of a card, with an optional trailing view.
 struct SectionTitle<Trailing: View>: View {
+    @Environment(\.labelInk) private var ink
     let title: String
     @ViewBuilder var trailing: Trailing
 
@@ -69,7 +92,7 @@ struct SectionTitle<Trailing: View>: View {
             Text(title.uppercased())
                 .font(.system(size: 11, weight: .semibold))
                 .tracking(0.9)
-                .foregroundStyle(Theme.label)
+                .foregroundStyle(ink)
             Spacer()
             trailing
         }

@@ -61,6 +61,8 @@ And a few places outside the data tables:
 - `AgentIcons` in `app/Sources/AgentInventory/Logos.swift`: its logo in `markData` (from the owner's own kit if
   [LobeHub Icons](https://github.com/lobehub/lobe-icons) lacks it) and, if it has a desktop app, `appNames`. Without a
   logo the app shows its initials.
+- `AgentBackdrop.colors(for:)` in `AgentBackdrop.swift`: two colours of its brand for the background of its screens,
+  dark enough for the grey text (`Theme.secondary`) to keep a 4.5:1 contrast on top.
 - The README table, in English and Spanish, and the agent list in `.github/ISSUE_TEMPLATE/bug_report.yml`.
 
 Take the paths from the agent's own documentation and link to it in the pull request.
